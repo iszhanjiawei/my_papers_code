@@ -15,20 +15,13 @@ source "$project_root/env.sh"
 cd "$project_root"
 
 python_bin="${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python"
-config_name="${FOLEY_FINETUNE_CONFIG:-finetune_celebvdub_mm_c2_svae_speaker_foley_fixed_band_av_va_repa_wavlm_base_plus_libritts}"
-repa_cache="${ROOT_PREFIX}/zjw524/projects/data/CelebVDub/wavlm_base_plus_repa_final_fp16"
+config_name="${FOLEY_FINETUNE_CONFIG:-finetune_celebvdub_mm_c2_svae_speaker_foley_fixed_band_av_va_libritts}"
 if [[ ! -x "$python_bin" ]]; then
     echo "Missing AlignDiT Python interpreter: $python_bin" >&2
     exit 1
 fi
-for path in "$repa_cache/metadata.json" "$repa_cache/coverage_report.json"; do
-    if [[ ! -f "$path" || -L "$path" ]]; then
-        echo "Missing required regular file: $path" >&2
-        exit 1
-    fi
-done
 if [[ "$(nvidia-smi --query-gpu=index --format=csv,noheader | wc -l)" -lt 4 ]]; then
-    echo "Direct-C2 REPA requires four visible GPUs" >&2
+    echo "Foley training requires four visible GPUs" >&2
     exit 1
 fi
 while IFS=',' read -r gpu_index memory_used; do
@@ -40,7 +33,7 @@ while IFS=',' read -r gpu_index memory_used; do
     fi
 done < <(nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits)
 
-echo "Launching Direct-C2 + CAM++ + Foley text cross-attention + fixed AV/VA band + WavLM-Base+ REPA: tap=10th MM-DiT, lambda=0.1" >&2
+echo "Launching Direct-C2 + CAM++ + Foley text cross-attention + fixed AV/VA band" >&2
 exec env \
     CUDA_VISIBLE_DEVICES=0,1,2,3 \
     OMP_NUM_THREADS=1 \
@@ -55,7 +48,7 @@ exec env \
         --num_machines 1 \
         --dynamo_backend no \
         --num_processes 4 \
-        --main_process_port "${TRAIN_PORT:-29674}" \
+        --main_process_port "${TRAIN_PORT:-29684}" \
         src/aligndit/script/train/finetune_semantic_vae_c2_direct_speaker.py \
         --config-name "$config_name" \
         "$@"

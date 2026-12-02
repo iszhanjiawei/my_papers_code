@@ -24,8 +24,7 @@ class FoleyTextPretrainingTests(unittest.TestCase):
                          dropout=0.0, text_mask_padding=True, attn_mask_enabled=True)
         self.src_arch = dict(self.arch, text_audio_only=True, temporal_band_enabled=False)
         self.dst_arch = dict(self.arch, text_mask_padding=False, temporal_band_enabled=True,
-                             temporal_band_mode="fixed", temporal_band_bidirectional=True,
-                             repa_layer=1, repa_target_dim=12, repa_projector_dim=32)
+                             temporal_band_mode="fixed", temporal_band_bidirectional=True)
         self.parent = DiT_VT_MMDiT(**self.src_arch, mel_dim=8, text_num_embeds=4)
 
     def test_audio_queries_use_text_and_ignore_video(self):
@@ -54,7 +53,6 @@ class FoleyTextPretrainingTests(unittest.TestCase):
         parent, target = nn.Module(), nn.Module()
         parent.transformer = self.parent
         target.transformer = DiT_VT_MMDiT(**self.dst_arch, mel_dim=8, text_num_embeds=2)
-        repa = target.transformer.repa_projector[0].weight.detach().clone()
         with TemporaryDirectory() as temporary:
             folder = Path(temporary)
             (folder / "src_vocab").write_text("a\nb\nc\nd\n")
@@ -80,9 +78,9 @@ class FoleyTextPretrainingTests(unittest.TestCase):
                                    "speaker_embedding_checkpoint_sha256": "speaker", "vocab_path": folder / "dst_vocab",
                                    "expected_vocab_sha256": sha256_file(folder / "dst_vocab")}}
             report = load_libritts_ema_into_model(target, folder / "model.pt", config)
-            self.assertEqual(len(report["new_target_keys"]), 6)
+            self.assertEqual(report["new_target_keys"], [])
             self.assertEqual(report["loaded_key_count"], len(parent.state_dict()))
-            torch.testing.assert_close(target.transformer.repa_projector[0].weight, repa)
+            self.assertEqual(set(target.state_dict()), set(parent.state_dict()))
             torch.testing.assert_close(
                 target.transformer.text_embed.text_embed.weight, self.parent.text_embed.text_embed.weight[[0, 3, 1]])
             for key, value in target.state_dict().items():

@@ -20,12 +20,12 @@ def select_model_text(reference_text, target_text, mode):
 
 def build_source():
     original = Path(__file__).with_name("infer_celebvdub_setting2.py")
-    expected = "a65a4a4144a24330b2b67814e503b782c5059e0d156a53cd03b09282b261afdf"
+    expected = "eac78d47dea854d00a7da8a92983dbd489c883bf471f4cca190162ebcc43f4ca"
     if hashlib.sha256(original.read_bytes()).hexdigest() != expected:
         raise RuntimeError("Shared inference implementation changed; audit the dubbing adapter before use")
     source = original.read_text()
     substitutions = [
-        ('"""Leak-free Setting 2 inference for the Semantic-VAE / CAM++ / REPA model.\n\nTarget inputs are an explicit video-only feature and an independently cached\nvisual-recognition transcript. Reference VAE and CAM++ features are recomputed\nfrom the exact different-utterance waveform. No target waveform, acoustic cache,\ntranscript, or historical S1 manifest is opened.\n"""',
+        ('"""Leak-free Setting 2 inference for the Foley Semantic-VAE / CAM++ model.\n\nTarget inputs are an explicit video-only feature and an independently cached\nvisual-recognition transcript. Reference VAE and CAM++ features are recomputed\nfrom the exact different-utterance waveform. No target waveform, acoustic cache,\ntranscript, or historical S1 manifest is opened.\n"""',
          '"""Setting2-GTText-Dubbing: target video, supplied real dialogue, cross-utterance reference. No target waveform or target acoustic cache is read."""'),
         ('if field == "video_feature" and "avhubert_video_feat" not in path.parts:\n                raise ValueError(f"Require audited video-only features: {path}")',
          'if field == "video_feature":\n                package = args.manifest.parent\n                inventory = json.loads((package / "checksums.json").read_text())["files"]\n                relative = path.relative_to(package).as_posix()\n                if not relative.startswith("features/video/") or inventory[relative]["sha256"] != sha256_file(path):\n                    raise ValueError(f"Require verified video-only package feature: {path}")'),
@@ -39,10 +39,10 @@ def build_source():
          'default=root / "alignDiT_idea6/my_papers_code/celebvdub_setting2/inference.jsonl"'),
         ('default=bench / "cache/lipvoicer_vsr_text"',
          'default=root / "alignDiT_idea6/my_papers_code/celebvdub_setting2/text"'),
-        ('default=bench / "results/Foley_Fixed_Band_REPA_LibriTTS_150k"',
-         'default=bench / "results/setting2_gttext_dubbing/Foley_Fixed_Band_REPA_LibriTTS_150k"'),
-        ('default=bench / "cache/foley_fixed_band_repa_svae_campplus_setting2"',
-         'default=bench / "cache/foley_fixed_band_repa_svae_campplus_setting2_gttext_dubbing"'),
+        ('default=bench / "results/Foley_Fixed_Band_LibriTTS_150k"',
+         'default=bench / "results/setting2_gttext_dubbing/Foley_Fixed_Band_LibriTTS_150k"'),
+        ('default=bench / "cache/foley_fixed_band_svae_campplus_setting2"',
+         'default=bench / "cache/foley_fixed_band_svae_campplus_setting2_gttext_dubbing"'),
         ('parser.add_argument("--vsr-text-dir",',
          'parser.add_argument("--text-input-mode", choices=["reference-target", "target-only"], default="reference-target", help="Text passed to model.sample; audio prompt and speaker conditioning are unchanged")\n    parser.add_argument("--vsr-text-dir",'),
         ('text = reference_target_text(row["reference_text"], row["vsr_text"])',
@@ -60,7 +60,7 @@ def build_source():
     source = source.replace("--vsr-text-dir", "--target-text-dir")
     source = source.replace("reference or VSR transcript", "reference or supplied GT transcript")
     source = source.replace("and visual-only transcripts", "and supplied GT dialogue")
-    source = source.replace('f"Foley_Fixed_Band_REPA_LibriTTS_{args.step // 1000}k"', 'f"Foley_Fixed_Band_REPA_LibriTTS_GTText_Dubbing_{args.step // 1000}k"')
+    source = source.replace('f"Foley_Fixed_Band_LibriTTS_{args.step // 1000}k"', 'f"Foley_Fixed_Band_LibriTTS_GTText_Dubbing_{args.step // 1000}k"')
     return source
 
 

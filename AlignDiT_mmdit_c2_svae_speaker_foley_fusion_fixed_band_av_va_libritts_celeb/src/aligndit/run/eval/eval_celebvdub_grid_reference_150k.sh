@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Frozen REPA lambda=0.1 EMA150k: one GRID reference for each of 213 targets.
+# Foley EMA 150k: one GRID reference for each of 213 targets.
 set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project_root="$script_dir"
@@ -18,9 +18,9 @@ export CUDA_VISIBLE_DEVICES="${EVAL_GPU:-0}"
 export PYTHONPATH="$project_root/src"
 python_bin="${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python"
 data_root="${ROOT_PREFIX}/zjw524/projects/data"
-checkpoint_dir="$data_root/ckpts/AlignDiT_MMDiT_c2_svae_speaker_foley_fixed_band_av_va_repa_wavlm_base_plus_libritts_ctc003_warmup10k30k_40hz_CelebVDub_char"
+checkpoint_dir="$data_root/ckpts/AlignDiT_MMDiT_c2_svae_speaker_foley_fixed_band_av_va_libritts_ctc003_warmup10k30k_40hz_CelebVDub_char"
 grid_cache="${GRID_CACHE_DIR:-$data_root/Grid_reference_celebvdub_s1_seed0_svae1000k_campplus_foley_fixed_band_v1}"
-output_dir="${OUTPUT_DIR:-$checkpoint_dir/eval_gridref_150000_repa_baseplus_pairseed0_cfgv2.0}"
+output_dir="${OUTPUT_DIR:-$checkpoint_dir/eval_gridref_150000_pairseed0_cfgv2.0}"
 stage="${RUN_STAGE:-all}"
 case "$stage" in all|prepare|infer|metrics) ;; *) echo "Invalid RUN_STAGE: $stage" >&2; exit 2 ;; esac
 

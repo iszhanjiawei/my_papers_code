@@ -15,11 +15,11 @@ source "$project_root/env.sh"
 cd "$project_root"
 
 python_bin="${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python"
-checkpoint_dir="${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_foley_fixed_band_av_va_repa_wavlm_base_plus_libritts_ctc003_warmup10k30k_40hz_CelebVDub_char"
+checkpoint_dir="${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_foley_fixed_band_av_va_libritts_ctc003_warmup10k30k_40hz_CelebVDub_char"
 export CKPT_STEP="${CKPT_STEP:-200000}"
 export CFG_VIDEO="${CFG_VIDEO:-2.0}"
 export EVAL_GPU="${EVAL_GPU:-0}"
-export OUTPUT_DIR="${OUTPUT_DIR:-$checkpoint_dir/eval_s1_${CKPT_STEP}_foley_fixed_band_av_va_repa_baseplus_cfgv${CFG_VIDEO}}"
+export OUTPUT_DIR="${OUTPUT_DIR:-$checkpoint_dir/eval_s1_${CKPT_STEP}_foley_fixed_band_av_va_cfgv${CFG_VIDEO}}"
 export OMP_NUM_THREADS=1
 
 celebvdub="${ROOT_PREFIX}/zjw524/projects/alignDiT_idea6/papers_codes/alignDiT_baseline/AlignDiT/data/CelebVDub"
@@ -31,7 +31,7 @@ avhubert_ckpt="${ROOT_PREFIX}/zjw524/alignDiT_pretrain_models/large_vox_iter5.pt
 avhubert_user_dir="${ROOT_PREFIX}/zjw524/projects/data/av_hubert/avhubert/avhubert"
 avhubert_fairseq="${ROOT_PREFIX}/zjw524/projects/data/av_hubert/fairseq/fairseq"
 
-bash "$script_dir/infer_celebvdub_s1_svae_speaker_foley_fixed_band_av_va_repa_wavlm_base_plus.sh"
+bash "$script_dir/infer_celebvdub_s1_svae_speaker_foley_fixed_band_av_va.sh"
 CUDA_VISIBLE_DEVICES="$EVAL_GPU" PYTHONPATH="$project_root/src" \
 "$python_bin" -u src/aligndit/script/eval/eval_celebvdub_test.py \
     -e sim -g "$OUTPUT_DIR" -n 1 \

@@ -129,7 +129,6 @@ def build_model(config_path: Path, checkpoint_path: Path, expected_step: int, de
             contract["experiment"] != config.model.name
             or trained_model["name"] != config.model.name
             or trained_model["arch"] != OmegaConf.to_container(arch, resolve=True)
-            or trained_model["repa_lambda"] != config.model.repa_lambda
         ):
             raise ValueError("Foley checkpoint training contract differs from the selected model configuration")
 
@@ -452,7 +451,7 @@ def parse_args() -> argparse.Namespace:
         "--config",
         type=Path,
         default=Path(__file__).parents[2]
-        / "config/finetune_celebvdub_mm_c2_svae_speaker_foley_fixed_band_av_va_repa_wavlm_base_plus_libritts.yaml",
+        / "config/finetune_celebvdub_mm_c2_svae_speaker_foley_fixed_band_av_va_libritts.yaml",
     )
     parser.add_argument(
         "--cache-root",

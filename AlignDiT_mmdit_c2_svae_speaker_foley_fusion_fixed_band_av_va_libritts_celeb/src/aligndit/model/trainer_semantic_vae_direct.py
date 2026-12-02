@@ -115,8 +115,7 @@ class SemanticVaeDirectC2Trainer(Trainer_VT):
 
     def _load_libritts_pretrained(self, pretrained_path):
         """Initialize all streams without restoring optimizer or training updates."""
-        from aligndit.model.libritts_pretrained_migration import load_libritts_ema_into_model
-        from aligndit.model.semantic_vae_direct_migration import sha256_file
+        from aligndit.model.libritts_pretrained_migration import load_libritts_ema_into_model, verify_parent_file
 
         def collective_error(error):
             if torch.distributed.is_available() and torch.distributed.is_initialized():
@@ -127,11 +126,20 @@ class SemanticVaeDirectC2Trainer(Trainer_VT):
             if any(errors):
                 raise RuntimeError("LibriTTS initialization failed: " + "; ".join(item for item in errors if item))
 
+        error, artifacts = None, [None]
+        if self.is_main:
+            try:
+                artifacts[0] = verify_parent_file(pretrained_path, self.parent_model_cfg["ckpts"])
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+        collective_error(error)
+        if torch.distributed.is_available() and torch.distributed.is_initialized():
+            torch.distributed.broadcast_object_list(artifacts, src=0)
         online_model = self.accelerator.unwrap_model(self.model)
         error, report = None, None
         try:
             report = load_libritts_ema_into_model(
-                online_model, pretrained_path, self.parent_model_cfg,
+                online_model, pretrained_path, self.parent_model_cfg, verified_artifact=artifacts[0],
             )
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
@@ -142,7 +150,6 @@ class SemanticVaeDirectC2Trainer(Trainer_VT):
             try:
                 self.ema_model.ema_model.load_state_dict(online_model.state_dict(), strict=True)
                 self.ema_model.initted.fill_(True)
-                report["parent_sha256"] = sha256_file(pretrained_path)
                 self.ema_model.step.fill_(report["parent_ema_step"])
                 destination = Path(self.checkpoint_path)
                 destination.mkdir(parents=True, exist_ok=True)

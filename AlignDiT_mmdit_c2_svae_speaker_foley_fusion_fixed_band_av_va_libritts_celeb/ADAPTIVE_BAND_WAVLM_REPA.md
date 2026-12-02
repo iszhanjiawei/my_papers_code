@@ -1,5 +1,7 @@
 # Adaptive temporal band + WavLM-Base+ REPA
 
+> 此文档记录来源项目的历史 REPA 实验。当前 Foley 副本的配置和命令见 [README](README.md)。
+
 This project is an independent source copy of
 `AlignDiT_mmdit_c2_semantic_vae_direct_speaker_embedding_adaptive_band`.
 The copy was committed before integration. It contains its own implementation;

@@ -1,6 +1,9 @@
 """Numerical checks for the production two-stream text and AV band paths."""
 
+from pathlib import Path
 import unittest
+
+from hydra import compose, initialize_config_dir
 
 import torch
 import torch.nn.functional as F
@@ -9,7 +12,7 @@ from aligndit.model.backbone.dit_vt_mm import DiT_VT_MMDiT, MMDiTBlock_VT
 from aligndit.model.fixed_temporal_band import FixedTemporalBand
 
 
-class FoleyFixedBandRepaTest(unittest.TestCase):
+class FoleyFixedBandTest(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(117)
         self.block = MMDiTBlock_VT(
@@ -24,6 +27,17 @@ class FoleyFixedBandRepaTest(unittest.TestCase):
             temporal_band_bidirectional=True,
             attn_mask_enabled=True,
         )
+
+    def test_downstream_config_requires_only_dubbing_inputs(self):
+        cfg_dir = Path(__file__).resolve().parents[1] / "src/aligndit/config"
+        with initialize_config_dir(version_base="1.3", config_dir=str(cfg_dir)):
+            cfg = compose(config_name="finetune_celebvdub_mm_c2_svae_speaker_foley_fixed_band_av_va_libritts")
+        for section in (cfg.datasets, cfg.model, cfg.model.arch):
+            self.assertFalse(any(key.startswith("repa_") for key in section))
+        self.assertEqual(cfg.ckpts.expected_parent_update, 50_000)
+        self.assertIn("12AT6A", cfg.ckpts.libritts_run_name)
+        self.assertTrue(cfg.model.arch.joint_av_text_ca and cfg.model.arch.temporal_band_bidirectional)
+        self.assertEqual(cfg.model.ctc_lambda, 0.03)
 
     def test_gaussian_both_directions_equals_single_dense_softmax(self):
         a, v = torch.randn(2, 7, 16), torch.randn(2, 5, 16)
@@ -110,9 +124,6 @@ class FoleyFixedBandRepaTest(unittest.TestCase):
             temporal_band_bidirectional=True,
             joint_av_text_ca=True,
             checkpoint_activations=True,
-            repa_layer=1,
-            repa_target_dim=12,
-            repa_projector_dim=32,
         )
         # Simulate learned nonzero gates so the first video CA can influence the next audio block.
         with torch.no_grad():
@@ -135,12 +146,11 @@ class FoleyFixedBandRepaTest(unittest.TestCase):
             "speaker_embedding": F.normalize(torch.randn(2, 4)),
             "cache": False,
         }
-        out, ctc, teacher_projection = model(**inputs, return_repa=True)
+        out, ctc = model(**inputs)
         self.assertEqual(out.shape, (2, 8, 8))
         self.assertEqual(ctc[2]["z_lens"].tolist(), [8, 6])
-        self.assertEqual(teacher_projection.shape, (2, 8, 12))
-        (out[generate].square().mean() + teacher_projection[generate].square().mean()).backward()
-        self.assertGreater(model.repa_projector[-1].weight.grad.norm().item(), 0)
+        self.assertFalse(any("repa" in k for k in model.state_dict()))
+        out[generate].square().mean().backward()
         grad = model.transformer_blocks[0].cross_attn.v_cond_cross_proj.weight.grad
         self.assertTrue(torch.isfinite(grad).all() and grad.norm() > 0)
         model.eval()

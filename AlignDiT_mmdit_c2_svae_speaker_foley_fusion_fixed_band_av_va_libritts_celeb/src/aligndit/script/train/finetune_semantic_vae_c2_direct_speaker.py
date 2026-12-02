@@ -3,7 +3,6 @@
 import json
 import math
 import os
-from importlib.resources import files
 from pathlib import Path
 
 import hydra
@@ -12,18 +11,22 @@ from omegaconf import OmegaConf
 
 from aligndit.model.cfm_vt import CFM_VT
 from aligndit.model.modules import PrecomputedAudioRepresentation
-from aligndit.model.repa import validate_repa_cache_metadata
 from aligndit.model.semantic_vae_dataset import SemanticVaeCelebVDubDataset
 from aligndit.model.speaker_embedding import validate_speaker_cache_metadata
 from aligndit.model.trainer_semantic_vae_direct_speaker import SemanticVaeDirectC2SpeakerTrainer
 from f5_tts.model.utils import get_tokenizer
 
 
-os.chdir(str(files("aligndit").joinpath("../..")))
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
 
 
-@hydra.main(version_base="1.3", config_path=str(files("aligndit").joinpath("config")), config_name=None)
+@hydra.main(
+    version_base="1.3",
+    config_path=str(PROJECT_ROOT / "src/aligndit/config"),
+    config_name="finetune_celebvdub_mm_c2_svae_speaker_foley_fixed_band_av_va_libritts",
+)
 def main(model_cfg):
+    os.chdir(PROJECT_ROOT)
     set_seed(int(model_cfg.seed))
     model_cls = hydra.utils.get_class(f"aligndit.model.{model_cfg.model.backbone}")
     model_arc = model_cfg.model.arch
@@ -43,11 +46,11 @@ def main(model_cfg):
     for key, value in expected.items():
         if model_arc.get(key) != value:
             raise ValueError(f"Foley AV/VA training requires {key}={value!r}")
-    marker = "foley_fixed_band_av_va_repa_wavlm_base_plus"
+    marker = "foley_fixed_band_av_va"
     if marker not in model_cfg.model.name or marker not in Path(model_cfg.ckpts.save_dir).name:
-        raise ValueError("Foley REPA runs require a dedicated model.name and ckpts.save_dir")
-    if float(audio_cfg.frame_rate) != 40 or float(model_cfg.model.repa_lambda) != 0.1:
-        raise ValueError("This Foley run requires 40-Hz latents and WavLM-Base+ REPA weight 0.1")
+        raise ValueError("Foley runs require a dedicated model.name and ckpts.save_dir")
+    if float(audio_cfg.frame_rate) != 40:
+        raise ValueError("This Foley run requires 40-Hz latents")
     if model_cfg.ckpts.log_samples:
         raise ValueError("Use the Semantic-VAE inference entry for samples; inherited mel sample logging is unsupported")
     speaker_dim = int(model_arc.speaker_dim)
@@ -61,29 +64,6 @@ def main(model_cfg):
         model_id=model_cfg.datasets.speaker_embedding_model_id,
         checkpoint_sha256=model_cfg.datasets.speaker_embedding_checkpoint_sha256,
     )
-    repa_lambda = float(OmegaConf.select(model_cfg, "model.repa_lambda", default=0.0))
-    if not math.isfinite(repa_lambda) or repa_lambda < 0:
-        raise ValueError(f"repa_lambda must be finite and non-negative, got {repa_lambda}")
-    repa_enabled = repa_lambda > 0
-    repa_metadata = None
-    if repa_enabled:
-        if "repa_wavlm_base_plus" not in str(model_cfg.ckpts.save_dir) or "repa_wavlm_base_plus" not in str(model_cfg.model.name):
-            raise ValueError("REPA runs require dedicated model.name and ckpts.save_dir")
-        if int(model_arc.repa_layer) != 9:
-            raise ValueError("The primary REPA experiment must tap zero-based MM-DiT layer 9 (the 10th block)")
-        if int(model_arc.repa_target_dim) != 768 or int(model_arc.repa_projector_dim) != 2048:
-            raise ValueError("The primary WavLM-Base+ REPA projector must be 768->2048->2048->768")
-        repa_metadata = validate_repa_cache_metadata(
-            model_cfg.datasets.repa_feature_cache_dir,
-            expected_manifest_sha256=model_cfg.datasets.expected_manifest_sha256,
-            expected_count=int(model_cfg.datasets.expected_record_count),
-            expected_dim=int(model_cfg.datasets.repa_feature_dim),
-            model_id=model_cfg.datasets.repa_model_id,
-            model_revision=model_cfg.datasets.repa_model_revision,
-            checkpoint_sha256=model_cfg.datasets.repa_checkpoint_sha256,
-            teacher_layer=int(model_cfg.datasets.repa_teacher_layer),
-        )
-
     if float(model_cfg.optim.learning_rate) != 5e-5:
         raise RuntimeError("Direct-C2 CTC-warmup experiment requires the requested global learning rate 5e-5")
     ctc_lambda = float(model_cfg.model.ctc_lambda)
@@ -110,7 +90,6 @@ def main(model_cfg):
         vocab_char_map=vocab_char_map,
         audio_video_ratio=model_arc.audio_video_ratio,
         ctc_lambda=model_cfg.model.ctc_lambda,
-        repa_lambda=repa_lambda,
     )
 
     initialization_mode = model_cfg.ckpts.get("initialization_mode", "s2c")
@@ -159,9 +138,8 @@ def main(model_cfg):
             "project_dir": str(Path.cwd()),
             "config": OmegaConf.to_container(model_cfg, resolve=True),
             "speaker_cache_metadata": speaker_metadata,
-            "repa_cache_metadata": repa_metadata,
             "initialization": (
-                "LibriTTS Foley text/audio EMA, new optimizer/update counter"
+                f"LibriTTS EMA ({model_cfg.ckpts.libritts_run_name}), new optimizer/update counter"
                 if initialization_mode == "libritts_text_audio"
                 else "same S2c 70k EMA parent as Direct-C2, new optimizer/update counter"
             ),
@@ -173,16 +151,6 @@ def main(model_cfg):
             "seed": int(model_cfg.seed),
             "tensorboard_logdir": str(Path("runs", exp_name).resolve()),
         }
-        if repa_enabled:
-            contract["repa"] = {
-                "lambda": repa_lambda,
-                "schedule": "fixed from the first update",
-                "student_layer_zero_based": int(model_arc.repa_layer),
-                "teacher_layer": int(model_cfg.datasets.repa_teacher_layer),
-                "alignment": "linear interpolation of each unpadded 50-Hz target to valid 40-Hz latent length",
-                "loss": "mean 1-cosine on the flow-matching generation mask only",
-                "inference": "projector weights load strictly but the auxiliary head is not called",
-            }
         contract["temporal_band"] = {
             "mode": "fixed Gaussian",
             "offset_seconds": model_arc.temporal_band_fixed_offset_seconds,
@@ -217,12 +185,6 @@ def main(model_cfg):
         speaker_embedding_dim=speaker_dim,
         speaker_embedding_model_id=model_cfg.datasets.speaker_embedding_model_id,
         speaker_embedding_checkpoint_sha256=model_cfg.datasets.speaker_embedding_checkpoint_sha256,
-        repa_feature_cache_dir=(model_cfg.datasets.repa_feature_cache_dir if repa_enabled else None),
-        repa_feature_dim=(int(model_cfg.datasets.repa_feature_dim) if repa_enabled else 768),
-        repa_model_id=(model_cfg.datasets.repa_model_id if repa_enabled else None),
-        repa_model_revision=(model_cfg.datasets.repa_model_revision if repa_enabled else None),
-        repa_checkpoint_sha256=(model_cfg.datasets.repa_checkpoint_sha256 if repa_enabled else None),
-        repa_teacher_layer=(int(model_cfg.datasets.repa_teacher_layer) if repa_enabled else None),
     )
     if trainer.is_main:
         print(
@@ -230,8 +192,7 @@ def main(model_cfg):
             f"records={len(train_dataset)}, CTC feasible={train_dataset.ctc_feasible_count}, "
             f"CTC zero_infinity-only={train_dataset.ctc_infeasible_count}; "
             f"ctc_lambda=0 through update {model_cfg.model.ctc_warmup_start}, "
-            f"linear to {model_cfg.model.ctc_lambda} at update {model_cfg.model.ctc_warmup_end}; "
-            f"repa_lambda={repa_lambda}; temporal_band=fixed AV/VA",
+            f"linear to {model_cfg.model.ctc_lambda} at update {model_cfg.model.ctc_warmup_end}, temporal_band=fixed AV/VA",
             flush=True,
         )
     trainer.finetune(

@@ -1,4 +1,4 @@
-"""Validate S2c migration and real Foley fixed AV/VA + REPA batches on one GPU.
+"""Validate 12AT6A LibriTTS EMA transfer and real Foley fixed AV/VA batches on one GPU.
 
 This is a forward/backward integration test only: it does not update weights,
 write checkpoints, or start a training job. Select the GPU with
@@ -25,15 +25,11 @@ from omegaconf import OmegaConf
 from aligndit.model.cfm_vt import CFM_VT
 from aligndit.model.modules import PrecomputedAudioRepresentation
 from aligndit.model.semantic_vae_dataset import SemanticVaeCelebVDubDataset
-from aligndit.model.semantic_vae_direct_migration import (
-    load_s2c_ema_state,
-    migrate_s2c_ema_into_model,
-    validate_parent_artifacts,
-)
+from aligndit.model.libritts_pretrained_migration import load_libritts_ema_into_model
 from f5_tts.model.utils import get_tokenizer
 
 
-FOLEY_CONFIG = "finetune_celebvdub_mm_c2_svae_speaker_foley_fixed_band_av_va_repa_wavlm_base_plus"
+FOLEY_CONFIG = "finetune_celebvdub_mm_c2_svae_speaker_foley_fixed_band_av_va_libritts"
 
 
 def main(default_config=FOLEY_CONFIG) -> None:
@@ -51,15 +47,6 @@ def main(default_config=FOLEY_CONFIG) -> None:
         config = compose(config_name=args.config_name)
     torch.manual_seed(int(config.seed))
     ckpts = config.ckpts
-    print("Validating real S2c 70k parent artifact hashes...", flush=True)
-    validate_parent_artifacts(
-        ckpts.pretrained_path,
-        ckpts.parent_contract_path,
-        expected_checkpoint_sha256=ckpts.expected_parent_sha256,
-        expected_checkpoint_size=ckpts.expected_parent_size,
-        expected_contract_sha256=ckpts.expected_parent_contract_sha256,
-    )
-
     dataset_config = OmegaConf.to_container(config.datasets, resolve=True)
     dataset_parameters = inspect.signature(SemanticVaeCelebVDubDataset).parameters
     dataset = SemanticVaeCelebVDubDataset(
@@ -92,47 +79,36 @@ def main(default_config=FOLEY_CONFIG) -> None:
         vocab_char_map=vocab_char_map,
         audio_video_ratio=config.model.arch.audio_video_ratio,
         ctc_lambda=config.model.ctc_lambda,
-        repa_lambda=config.model.repa_lambda,
     )
-    source_state, ema_step = load_s2c_ema_state(
-        ckpts.pretrained_path,
-        expected_parent_contract_sha256=ckpts.expected_parent_contract_sha256,
-        expected_parent_update=ckpts.expected_parent_update,
-    )
-    migration = migrate_s2c_ema_into_model(
-        model,
-        source_state,
-        parent_path=ckpts.pretrained_path,
-        parent_sha256=ckpts.expected_parent_sha256,
-        parent_size=ckpts.expected_parent_size,
-        parent_contract_sha256=ckpts.expected_parent_contract_sha256,
-        parent_ema_step=ema_step,
-    )
-    fixed_foley = bool(config.model.arch.get("joint_av_text_ca", False))
-    expected_target_keys = 818 if fixed_foley else 714
-    assert migration.source_key_count == 313
-    assert migration.target_key_count == expected_target_keys
-    assert migration.loaded_key_count == 303
-    assert len(migration.ignored_source_keys) == 10
-    assert len(migration.new_target_keys) == expected_target_keys - 303
-    assert "transformer.speaker_proj.weight" in migration.new_target_keys
-    assert not torch.count_nonzero(model.transformer.speaker_proj.weight)
-    assert model.transformer.temporal_band is not None and model.transformer.repa_projector is not None
-    if fixed_foley:
-        assert model.transformer.temporal_band_bidirectional
-        assert not list(model.transformer.temporal_band.parameters())
-    else:
-        assert sum(key.startswith("transformer.temporal_band.") for key in migration.new_target_keys) == 4
-    assert len([k for k in migration.new_target_keys if k.startswith("transformer.repa_projector.")]) == 6
+    # Keep independent copies of target-only tensors. They must retain their
+    # initial values when transferring from text joint attention to Foley CA.
+    parent = torch.load(ckpts.pretrained_path, mmap=True, map_location="cpu", weights_only=True)
+    source = {key.removeprefix("ema_model."): tensor for key, tensor in parent["ema_model_state_dict"].items()
+              if key.startswith("ema_model.")}
+    state = model.state_dict()
+    fresh = {key: state[key].clone() for key in state.keys() - source.keys()}
+    migration = load_libritts_ema_into_model(model, ckpts.pretrained_path, OmegaConf.to_container(config, resolve=True))
+    assert migration["parent_update"] == 50_000
+    assert len(source) == 802 and len(state) == 812
+    assert migration["loaded_key_count"] == 608
+    assert len(fresh) == 204 and set(migration["new_target_keys"]) == fresh.keys()
+    assert len(migration["ignored_source_keys"]) == 194 and set(migration["ignored_source_keys"]) == source.keys() - state.keys()
+    remaps = migration["row_remappings"]
+    assert len(remaps) == 5
     for key, value in model.state_dict().items():
-        if key in source_state:
-            assert torch.equal(value, source_state[key]), f"Migration changed parent tensor {key}"
-    print(
-        f"[OK] strict migration: source=313, target={expected_target_keys}, loaded=303, "
-        f"ignored=10, new={len(migration.new_target_keys)}; loaded tensors exact", flush=True,
-    )
-    del source_state
+        if key in fresh:
+            expected = fresh[key]
+        elif key in remaps:
+            expected = source[key].index_select(0, torch.tensor(remaps[key], dtype=torch.long))
+        else:
+            expected = source[key]
+        assert torch.equal(value, expected), f"Transferred tensor differs: {key}"
+    assert model.transformer.temporal_band_bidirectional
+    assert not list(model.transformer.temporal_band.parameters())
+    assert not any("repa" in name for name in state)
+    del parent, source, state, fresh, value, expected
     gc.collect()
+    print("[OK] 608 shared tensors transferred, 194 source-only skipped, 204 target-only preserved.", flush=True)
 
     model.to(device).train()
     forward_kwargs = {
@@ -143,10 +119,8 @@ def main(default_config=FOLEY_CONFIG) -> None:
         "video": batch["video"].to(device),
         "video_lens": batch["video_lengths"].to(device),
         "speaker_embedding": batch["speaker_embedding"].to(device),
-        "repa_features": batch["repa_features"].to(device),
-        "repa_feature_lens": batch["repa_feature_lengths"].to(device),
     }
-    assert not forward_kwargs["repa_features"].requires_grad
+    assert not any("repa" in key for key in batch)
     assert not forward_kwargs["speaker_embedding"].requires_grad
     results = []
     for weight in (0.0, 0.03):
@@ -160,9 +134,9 @@ def main(default_config=FOLEY_CONFIG) -> None:
         with patch("aligndit.model.cfm_vt.random", return_value=0.99), torch.autocast("cuda", dtype=torch.bfloat16):
             loss, components, _, prediction = model(**forward_kwargs)
         assert torch.isfinite(loss)
-        assert "repa_loss" in components and 0 <= components["repa_loss"] <= 2
-        expected_loss = components["diff_loss"] + config.model.repa_lambda * components["repa_loss"]
-        expected_loss += weight * components.get("ctc_loss", 0.0)
+        expected_components = {"diff_loss", "ctc_loss"} if weight else {"diff_loss"}
+        assert set(components) == expected_components
+        expected_loss = components["diff_loss"] + weight * components.get("ctc_loss", 0.0)
         assert math.isclose(float(loss), expected_loss, rel_tol=1e-5, abs_tol=1e-6)
         assert all(math.isfinite(float(value)) for value in components.values())
         assert prediction.shape == forward_kwargs["inp"].shape
@@ -176,30 +150,18 @@ def main(default_config=FOLEY_CONFIG) -> None:
         assert speaker_grad is not None and torch.isfinite(speaker_grad).all()
         speaker_grad_norm = float(speaker_grad.float().norm())
         assert speaker_grad_norm > 0
-        if fixed_foley:
-            gradient = model.transformer.transformer_blocks[0].cross_attn_ada.weight.grad
-            diagnostic_name = "audio_text_gate_grad_norm_pre_clip"
-        else:
-            gradient = model.transformer.temporal_band.net[2].weight.grad
-            diagnostic_name = "temporal_band_output_grad_norm_pre_clip"
-            assert gradient is not None and torch.all(gradient.float().norm(dim=1) > 0)
+        gradient = model.transformer.transformer_blocks[0].cross_attn_ada.weight.grad
         assert gradient is not None and torch.isfinite(gradient).all()
         diagnostic_grad_norm = float(gradient.float().norm())
         assert diagnostic_grad_norm > 0
-        repa_gradients = [p.grad for p in model.transformer.repa_projector.parameters()]
-        assert all(g is not None and torch.isfinite(g).all() for g in repa_gradients)
-        repa_norm = float(torch.stack([g.float().norm() for g in repa_gradients]).norm())
-        assert repa_norm > 0
         global_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), config.optim.max_grad_norm))
         assert math.isfinite(global_norm) and global_norm > 0
-        assert not torch.count_nonzero(model.transformer.speaker_proj.weight), "test must not update weights"
         result = {
             "ctc_lambda": weight,
             "total_loss": float(loss),
             **components,
             "speaker_grad_norm_pre_clip": speaker_grad_norm,
-            diagnostic_name: diagnostic_grad_norm,
-            "repa_projector_grad_norm_pre_clip": repa_norm,
+            "audio_text_gate_grad_norm_pre_clip": diagnostic_grad_norm,
             "global_grad_norm_pre_clip": global_norm,
             "cuda_peak_allocated_gib": torch.cuda.max_memory_allocated(device) / 1024**3,
         }
