@@ -29,5 +29,6 @@ model:
   name: AlignDiT_MMDiT_c2_svae_speaker_foley_fixed_band_av_va_repa_wavlm_base_plus_libritts_GRID_ctc003_warmup10k30k
 
 ckpts:
+  pretrained_path: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/alignDiT_idea6/foley_libritts_pretrained_models/model_00050000.pt
   logger: tensorboard
   save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/${model.name}_40hz_char
