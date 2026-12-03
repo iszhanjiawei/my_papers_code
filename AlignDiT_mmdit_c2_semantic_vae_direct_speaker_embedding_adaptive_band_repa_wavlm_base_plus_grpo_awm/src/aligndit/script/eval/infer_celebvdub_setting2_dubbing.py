@@ -44,7 +44,7 @@ def build_source():
         ('default=bench / "cache/ours_svae_campplus_setting2"',
          'default=bench / "cache/ours_svae_campplus_setting2_gttext_dubbing"'),
         ('parser.add_argument("--vsr-text-dir",',
-         'parser.add_argument("--text-input-mode", choices=["reference-target", "target-only"], default="reference-target", help="Text passed to model.sample; audio prompt and speaker conditioning are unchanged")\n    parser.add_argument("--vsr-text-dir",'),
+         'parser.add_argument("--method-name", help="Label persisted in run_config.json")\n    parser.add_argument("--text-input-mode", choices=["reference-target", "target-only"], default="reference-target", help="Text passed to model.sample; audio prompt and speaker conditioning are unchanged")\n    parser.add_argument("--vsr-text-dir",'),
         ('text = reference_target_text(row["reference_text"], row["vsr_text"])',
          'text = select_model_text(row["reference_text"], row["vsr_text"], args.text_input_mode)'),
         ('"text_source": "LipVoicer_visual_only_VSR; reference transcript from explicit reference",',
@@ -60,7 +60,7 @@ def build_source():
     source = source.replace("--vsr-text-dir", "--target-text-dir")
     source = source.replace("reference or VSR transcript", "reference or supplied GT transcript")
     source = source.replace("and visual-only transcripts", "and supplied GT dialogue")
-    source = source.replace('f"Ours_{args.step // 1000}k"', 'f"Ours_GTText_Dubbing_{args.step // 1000}k"')
+    source = source.replace('f"Ours_{args.step // 1000}k"', '(args.method_name or f"Ours_GTText_Dubbing_{args.step // 1000}k")')
     return source
 
 
