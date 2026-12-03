@@ -1,0 +1,4 @@
+# Compatibility name for callers of the original REPA experiment in this copy.
+defaults:
+  - finetune_celebvdub_mm_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus
+  - _self_
