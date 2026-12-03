@@ -1,4 +1,4 @@
-"""Validate real GRID features, S2c migration and fixed AV/VA band + REPA gradients.
+"""Validate real GRID features, LibriTTS EMA migration and fixed AV/VA band + REPA gradients.
 
 This is a forward/backward integration test only: it does not update weights,
 write checkpoints, or start a training job. Select the GPU with
@@ -23,14 +23,9 @@ from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
 from aligndit.model.cfm_vt import CFM_VT
-from aligndit.model.fixed_temporal_band import FixedTemporalBand
 from aligndit.model.modules import PrecomputedAudioRepresentation
 from aligndit.model.grid_dataset import GridDataset
-from aligndit.model.semantic_vae_direct_migration import (
-    load_s2c_ema_state,
-    migrate_s2c_ema_into_model,
-    validate_parent_artifacts,
-)
+from aligndit.script.misc.smoke_test_fixed_band_av_va_repa_real_parent import check_libritts_transfer
 from f5_tts.model.utils import get_tokenizer
 
 
@@ -43,6 +38,9 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=2,
                         help="Capacity diagnostic: repeat the two real clips to this batch size; no updates")
     parser.add_argument("--cache-root", type=Path, required=True)
+    parser.add_argument("--parent-checkpoint", type=Path)
+    parser.add_argument("--parent-update", type=int)
+    parser.add_argument("--parent-vocab", type=Path)
     args = parser.parse_args()
     if args.batch_size < 2:
         raise ValueError("--batch-size must be at least 2")
@@ -56,14 +54,12 @@ def main() -> None:
         config = compose(config_name=args.config_name, overrides=[f"datasets.cache_root={args.cache_root.resolve()}"])
     torch.manual_seed(int(config.seed))
     ckpts = config.ckpts
-    print("Validating real S2c 70k parent artifact hashes...", flush=True)
-    validate_parent_artifacts(
-        ckpts.pretrained_path,
-        ckpts.parent_contract_path,
-        expected_checkpoint_sha256=ckpts.expected_parent_sha256,
-        expected_checkpoint_size=ckpts.expected_parent_size,
-        expected_contract_sha256=ckpts.expected_parent_contract_sha256,
-    )
+    if args.parent_checkpoint is not None:
+        ckpts.pretrained_path = str(args.parent_checkpoint.resolve(strict=True))
+    if args.parent_update is not None:
+        ckpts.expected_parent_update = args.parent_update
+    if args.parent_vocab is not None:
+        ckpts.libritts_vocab_path = str(args.parent_vocab.resolve(strict=True))
 
     dataset_config = OmegaConf.to_container(config.datasets, resolve=True)
     dataset_parameters = inspect.signature(GridDataset).parameters
@@ -103,38 +99,8 @@ def main() -> None:
         ctc_lambda=config.model.ctc_lambda,
         repa_lambda=config.model.repa_lambda,
     )
-    source_state, ema_step = load_s2c_ema_state(
-        ckpts.pretrained_path,
-        expected_parent_contract_sha256=ckpts.expected_parent_contract_sha256,
-        expected_parent_update=ckpts.expected_parent_update,
-    )
-    migration = migrate_s2c_ema_into_model(
-        model,
-        source_state,
-        parent_path=ckpts.pretrained_path,
-        parent_sha256=ckpts.expected_parent_sha256,
-        parent_size=ckpts.expected_parent_size,
-        parent_contract_sha256=ckpts.expected_parent_contract_sha256,
-        parent_ema_step=ema_step,
-    )
-    assert migration.source_key_count == 313
-    assert migration.target_key_count == 710
-    assert migration.loaded_key_count == 303
-    assert len(migration.ignored_source_keys) == 10
-    assert len(migration.new_target_keys) == 407
-    assert "transformer.speaker_proj.weight" in migration.new_target_keys
-    assert not torch.count_nonzero(model.transformer.speaker_proj.weight)
-    assert isinstance(model.transformer.temporal_band, FixedTemporalBand)
-    assert model.transformer.temporal_band_bidirectional
-    assert all(block.temporal_band_bidirectional for block in model.transformer.transformer_blocks[:12])
-    assert model.transformer.repa_projector is not None
-    assert not any(k.startswith("transformer.temporal_band.") for k in migration.new_target_keys)
-    assert len([k for k in migration.new_target_keys if k.startswith("transformer.repa_projector.")]) == 6
-    for key, value in model.state_dict().items():
-        if key in source_state:
-            assert torch.equal(value, source_state[key]), f"Migration changed parent tensor {key}"
-    print("[OK] strict migration: source=313, target=710, loaded=303, ignored=10, new=407; loaded tensors exact", flush=True)
-    del source_state
+    check_libritts_transfer(model, config)
+    speaker_before = model.transformer.speaker_proj.weight.detach().clone()
     gc.collect()
 
     parameter_bytes = sum(p.numel() * p.element_size() for p in model.parameters())
@@ -190,7 +156,7 @@ def main() -> None:
         assert repa_norm > 0
         global_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), config.optim.max_grad_norm))
         assert math.isfinite(global_norm) and global_norm > 0
-        assert not torch.count_nonzero(model.transformer.speaker_proj.weight), "test must not update weights"
+        assert torch.equal(model.transformer.speaker_proj.weight, speaker_before.to(device)), "unexpected update"
         result = {
             "ctc_lambda": weight,
             "total_loss": float(loss),

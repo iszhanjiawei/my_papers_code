@@ -15,7 +15,7 @@ source "$project_root/env.sh"
 cd "$project_root"
 
 python_bin="${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python"
-checkpoint_dir="${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_grid_copy_ctc003_warmup10k30k_40hz_CelebVDub_char"
+checkpoint_dir="${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_libritts_grid_copy_ctc003_warmup10k30k_40hz_CelebVDub_char"
 step="${CKPT_STEP:-200000}"
 checkpoint="$checkpoint_dir/model_${step}.pt"
 cfg_video="${CFG_VIDEO:-2.0}"

@@ -25,9 +25,9 @@ setsid env PYTHONUNBUFFERED=1 EVAL_GPU=0 \
 
 Defaults under `${ROOT_PREFIX}/zjw524/projects/alignDiT_idea6/Video-to-Speech-benchmark/`:
 
-- Baseline: `results/fixed_band_av_va_repa_wavlm_base_plus/setting2_gttext_dubbing/Ours_150k`.
-- Ablation: `results/fixed_band_av_va_repa_wavlm_base_plus/setting2_gttext_dubbing/Ours_150k_target_only`.
-- Separate reference cache: `cache/fixed_band_av_va_repa_wavlm_base_plus/ours_svae_campplus_setting2_gttext_target_only`.
+- Baseline: `results/fixed_band_av_va_repa_wavlm_base_plus_libritts/setting2_gttext_dubbing/Ours_150k`.
+- Ablation: `results/fixed_band_av_va_repa_wavlm_base_plus_libritts/setting2_gttext_dubbing/Ours_150k_target_only`.
+- Separate reference cache: `cache/fixed_band_av_va_repa_wavlm_base_plus_libritts/ours_svae_campplus_setting2_gttext_target_only`.
 
 `OUTPUT_DIR` and `REFERENCE_CACHE` may override the ablation paths. Generation
 checks all cached provenance before resuming. This launcher computes WER only,

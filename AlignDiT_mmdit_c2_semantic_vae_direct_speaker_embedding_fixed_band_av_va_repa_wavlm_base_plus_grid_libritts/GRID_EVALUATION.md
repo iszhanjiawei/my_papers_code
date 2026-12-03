@@ -43,7 +43,7 @@ recomputes corpus WER and verifies coverage. Runtime artifacts stay outside Git.
 Run from this project (adjust `ROOT_PREFIX` as in `env.sh`):
 
 ```bash
-OUT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_grid/GRID_s1_100k_seed0_nfe32_cfg5_2"
+OUT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_libritts_grid/GRID_s1_100k_seed0_nfe32_cfg5_2"
 mkdir -p "$OUT"
 setsid env PYTHONUNBUFFERED=1 bash src/aligndit/run/eval/eval_grid_s1_100k.sh \
   --output-dir "$OUT" --gpus 0,1 --workers-per-gpu 4 \

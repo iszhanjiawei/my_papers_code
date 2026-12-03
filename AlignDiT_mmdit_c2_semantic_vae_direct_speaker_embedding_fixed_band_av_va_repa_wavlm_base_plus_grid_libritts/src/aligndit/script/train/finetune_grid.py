@@ -205,6 +205,7 @@ def main(model_cfg):
         local_vocoder_path="",
         model_cfg_dict=OmegaConf.to_container(model_cfg, resolve=True),
         ema_kwargs=model_cfg.ema,
+        initialization_mode=model_cfg.ckpts.get("initialization_mode", "s2c"),
         parent_contract_path=model_cfg.ckpts.parent_contract_path,
         expected_parent_sha256=model_cfg.ckpts.expected_parent_sha256,
         expected_parent_size=model_cfg.ckpts.expected_parent_size,
@@ -230,8 +231,12 @@ def main(model_cfg):
             "validation": "existing GRID val split is held out; no online validation loop",
             "speaker_cache_metadata": speaker_metadata,
             "repa_cache_metadata": repa_metadata,
-            "initialization": "same S2c 70k EMA parent as Direct-C2, new optimizer/update counter",
-            "speaker_condition": "L2 CAM++ -> zero-initialized bias-free Linear(192,768), blocks 12..17",
+            "initialization": (
+                "S2c 70k -> LibriTTS text/audio EMA, fresh downstream optimizer/update counter"
+                if trainer.initialization_mode == "libritts_text_audio" else
+                "S2c 70k EMA, fresh downstream optimizer/update counter"
+            ),
+            "speaker_condition": "L2 CAM++ -> bias-free Linear(192,768), blocks 12..17",
             "seed": int(model_cfg.seed),
             "tensorboard_logdir": str(Path("runs", exp_name).resolve()),
         }

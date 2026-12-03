@@ -51,7 +51,7 @@ to checkpoint, pair assignment, configuration and sampling. Partial smoke result
 are explicitly marked and cannot be reported as full validation results.
 
 ```bash
-OUT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_grid/GRID_s2_gttext_100k_seed0_nfe32_cfg5_2"
+OUT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_libritts_grid/GRID_s2_gttext_100k_seed0_nfe32_cfg5_2"
 mkdir -p "$OUT"
 setsid env PYTHONUNBUFFERED=1 bash src/aligndit/run/eval/eval_grid_s2_100k.sh \
   --output-dir "$OUT" --gpus 0,1 --workers-per-gpu 4 \
@@ -309,7 +309,7 @@ evaluator rechecks their audio/mouth/model bindings and file hashes.
 From this experiment directory, the reproducible entry point is:
 
 ```bash
-TASK_OUT="${ROOT_PREFIX:-}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_grid/GRID_s2_target_only_100k_seed0_nfe32_cfg5_2"
+TASK_OUT="${ROOT_PREFIX:-}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_libritts_grid/GRID_s2_target_only_100k_seed0_nfe32_cfg5_2"
 mkdir -p "$TASK_OUT"
 setsid env PYTHONUNBUFFERED=1 bash src/aligndit/run/eval/eval_grid_s2_100k.sh \
   --text-conditioning target-only --output-dir "$TASK_OUT" \

@@ -1,8 +1,42 @@
-# CelebV-Dub 双向固定音视频注意力与 WavLM-Base+ REPA
+# CelebV-Dub · LibriTTS 初始化的双向固定音视频注意力与 WavLM-Base+ REPA
+
+## 第一阶段 · LibriTTS 文本条件训练
+
+在 CelebV-Dub 或 GRID 的 `_libritts` 副本中任选一个运行一次。两个副本的训练配方、上游模型及默认权重目录相同。训练从 SHA256 校验通过的 LibriSpeech **S2c 70k EMA** 初始化。前 12 个块用音频查询字符转录，后 6 个块处理音频并接收 CAM++ 说话人条件。优化目标是遮盖音频 latent 的流匹配损失。视频、固定音视频带和 WavLM REPA 在第二阶段启用。[LibriTTS 配置](src/aligndit/config/pretrain_libritts_text_audio.yaml)
+
+数据采用 LibriTTS train-clean-100 和 train-clean-360 的 40 Hz Semantic-VAE 缓存，按说话人划分训练和验证集。本机缓存位于 `${ROOT_PREFIX}/zjw524/projects/data/LibriTTS_text_audio_svae1000k_seed666_fp32`，含 147,154 条训练和 2,582 条验证记录。在八卡服务器上挂载或复制完整缓存和原 S2c 目录即可。需要重建缓存时，可运行[数据准备脚本](src/aligndit/run/misc/prepare_libritts_text_audio.sh)。
+
+在所选副本根目录启动正式八卡训练，默认 BF16、每卡 2,400 个 latent 帧预算、最多 16 条，峰值学习率 5e-5，预热 5,000 步，共 50,000 次更新。
+
+```bash
+mkdir -p logs
+setsid env PYTHONUNBUFFERED=1 NUM_PROCESSES=8 \
+  bash src/aligndit/run/train/pretrain_libritts_text_audio_8gpu.sh \
+  > logs/pretrain_libritts_8gpu.log 2>&1 < /dev/null &
+```
+
+[启动脚本](src/aligndit/run/train/pretrain_libritts_text_audio_8gpu.sh) 会启动 TensorBoard。事件写入运行目录的 `tensorboard/`，服务信息写入 `logs/tensorboard_<hostname>.json`。训练每 1,000 步验证并保存，保留最近 3 份 checkpoint。八卡中断后，在相同八卡配置和原运行目录上追加 `ckpts.resume=/absolute/path/to/model_XXXXXXXX.pt` 恢复训练。
+
+正式运行的两个下游项目共用这一个权重文件：
+
+```text
+${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_LibriTTS_c2_text_audio_12CA6A_svae_speaker_50k/model_00050000.pt
+```
+
+若权重存放在其他位置，启动下游前设置 `LIBRITTS_CHECKPOINT` 指向迁移后的 50k 文件，并保留 LibriTTS 缓存中的 `vocab.txt`。下游从 EMA 迁移音频、文本交叉注意力及说话人参数，按字符重排词嵌入，再使用各自的数据、优化器和 checkpoint 目录开始更新。四卡短测与八卡正式训练使用各自的运行目录，八卡正式训练从 S2c 70k 开始。
+
+
+### 四卡短测
+
+在同一节点上用四张 4090、真实 LibriTTS 缓存和正式每卡帧预算完成了 3 次优化器更新。CelebV-Dub 副本从 S2c 启动并保存第 2 步，GRID 副本从该文件恢复了第 3 步。第 1 步在 64 条留出样本上的流匹配损失为 1.398186。两个下游都从第 3 步 EMA 迁入 441 个张量，并在各自的真实音视频样本上通过反向传播。文本合成质量需要在正式训练后评估。
+
+复现短测时设置 `NUM_PROCESSES=4` 和 `LIBRITTS_RUN_DIR=/absolute/path/to/a/new/smoke-run`，并在同一启动脚本后追加 `optim.stop_after_updates=2 validation.every_updates=1 validation.max_batches=4 logging.every_updates=1 datasets.num_workers=0 ckpts.keep_last_n_checkpoints=1`。第二次从另一副本运行，使用相同目录和参数，将停止步数改为 3，并追加 `ckpts.resume=/absolute/path/to/a/new/smoke-run/model_00000002.pt`。
+
+## 第二阶段 · CelebV-Dub 音视频微调
 
 前 12 个 MM-DiT 块在 40 Hz 的音视频时间轴上共用一个高斯偏置，中心偏移为 0，σ 为 0.100 秒。音频查询视频时加上该偏置，视频查询音频时加上其转置。音频与音频、视频与视频的注意力保持原有计算。REPA 继续从第 10 个 MM-DiT 块的音频输出对齐 WavLM-Base+，损失权重为 0.1。
 
-训练从本目录的[启动脚本](src/aligndit/run/train/finetune_celebvdub_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_4x4090.sh)进入。模型名、checkpoint 目录和 TensorBoard run 名称见[实验配置](src/aligndit/config/finetune_celebvdub_mm_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus.yaml)。初始化沿用 S2c 70k EMA。此前 adaptive-band 的训练日志与指标属于源实验。
+训练从本目录的[启动脚本](src/aligndit/run/train/finetune_celebvdub_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_4x4090.sh)进入。模型名、checkpoint 目录和 TensorBoard run 名称见[实验配置](src/aligndit/config/finetune_celebvdub_mm_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus.yaml)。初始化由本项目训练的 LibriTTS 50k EMA 提供。此前 adaptive-band 的训练日志与指标属于源实验。
 
 正式训练时先运行 `bash scripts/start_fixed_band_av_va_repa_tensorboard.sh` 启动本副本的 TensorBoard。训练后的 CelebV-Dub Setting 1 评测使用[四指标入口](src/aligndit/run/eval/eval_celebvdub_s1_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus.sh)。
 

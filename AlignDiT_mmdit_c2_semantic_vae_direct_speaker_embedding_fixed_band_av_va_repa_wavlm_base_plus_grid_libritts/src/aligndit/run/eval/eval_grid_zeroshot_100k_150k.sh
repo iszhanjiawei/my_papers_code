@@ -17,7 +17,7 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$TASK_ROOT" ]] || { echo "--root is required" >&2; exit 2; }
 TASK_PYTHON="${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python"
-TASK_CKPTS="${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_GRID_ctc003_warmup10k30k_40hz_char"
+TASK_CKPTS="${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_libritts_GRID_ctc003_warmup10k30k_40hz_char"
 mkdir -p "$TASK_ROOT/shared"
 if [[ ! -f "$TASK_ROOT/shared/metadata.json" ]]; then
   CUDA_VISIBLE_DEVICES=0 "$TASK_PYTHON" -u -m aligndit.script.eval.prepare_grid_zeroshot \

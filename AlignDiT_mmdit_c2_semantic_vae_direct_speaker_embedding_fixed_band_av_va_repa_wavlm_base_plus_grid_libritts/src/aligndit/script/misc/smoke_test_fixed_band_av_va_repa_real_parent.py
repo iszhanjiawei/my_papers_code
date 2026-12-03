@@ -1,4 +1,4 @@
-"""Validate S2c migration and real fixed AV/VA band + REPA batches on one GPU.
+"""Validate LibriTTS EMA migration and real fixed AV/VA band + REPA batches on one GPU.
 
 This is a forward/backward integration test only: it does not update weights,
 write checkpoints, or start a training job. Select the GPU with
@@ -26,12 +26,39 @@ from aligndit.model.cfm_vt import CFM_VT
 from aligndit.model.fixed_temporal_band import FixedTemporalBand
 from aligndit.model.modules import PrecomputedAudioRepresentation
 from aligndit.model.semantic_vae_dataset import SemanticVaeCelebVDubDataset
-from aligndit.model.semantic_vae_direct_migration import (
-    load_s2c_ema_state,
-    migrate_s2c_ema_into_model,
-    validate_parent_artifacts,
-)
+from aligndit.model.libritts_pretrained_migration import load_libritts_ema_into_model
 from f5_tts.model.utils import get_tokenizer
+
+
+def check_libritts_transfer(model, config):
+    """Check every transferred tensor, including padding and reordered vocabulary rows."""
+    projection = "transformer.repa_projector.0.weight"
+    visual = "transformer.transformer_blocks.0.v_attn.to_q.weight"
+    state = model.state_dict()
+    fresh_samples = {key: state[key].clone() for key in (projection, visual)}
+    ckpts = config.ckpts
+    report = load_libritts_ema_into_model(
+        model, ckpts.pretrained_path, OmegaConf.to_container(config, resolve=True)
+    )
+    assert report["parent_update"] == ckpts.expected_parent_update
+    assert report["source_key_count"] == 704 and report["target_key_count"] == 710
+    assert "transformer.speaker_proj.weight" in report["loaded_keys"]
+    assert isinstance(model.transformer.temporal_band, FixedTemporalBand)
+    assert all(block.temporal_band_bidirectional for block in model.transformer.transformer_blocks[:12])
+    assert all(f"transformer.transformer_blocks.{i}.cross_attn.v_proj_weight" in report["loaded_keys"]
+               for i in range(12))
+    for key, value in fresh_samples.items():
+        assert key in report["new_target_keys"] and torch.equal(value, state[key]), key
+    payload = torch.load(ckpts.pretrained_path, mmap=True, weights_only=True, map_location="cpu")
+    ema = payload["ema_model_state_dict"]
+    for key in report["loaded_keys"]:
+        expected = ema["ema_model." + key]
+        if key in report["row_remappings"]:
+            expected = expected[report["row_remappings"][key]]
+        assert torch.equal(state[key], expected), key
+    print(f"[OK] LibriTTS EMA update={report['parent_update']}, loaded={report['loaded_key_count']}, "
+          f"fresh={report['new_target_key_count']}, ignored={len(report['ignored_source_keys'])}, "
+          f"remapped={list(report['row_remappings'])}", flush=True)
 
 
 def main() -> None:
@@ -40,6 +67,9 @@ def main() -> None:
         "--config-name", default="finetune_celebvdub_mm_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus"
     )
     parser.add_argument("--max-frames", type=int, default=160)
+    parser.add_argument("--parent-checkpoint", type=Path)
+    parser.add_argument("--parent-update", type=int)
+    parser.add_argument("--parent-vocab", type=Path)
     args = parser.parse_args()
     started = time.monotonic()
     torch.set_num_threads(4)
@@ -51,14 +81,12 @@ def main() -> None:
         config = compose(config_name=args.config_name)
     torch.manual_seed(int(config.seed))
     ckpts = config.ckpts
-    print("Validating real S2c 70k parent artifact hashes...", flush=True)
-    validate_parent_artifacts(
-        ckpts.pretrained_path,
-        ckpts.parent_contract_path,
-        expected_checkpoint_sha256=ckpts.expected_parent_sha256,
-        expected_checkpoint_size=ckpts.expected_parent_size,
-        expected_contract_sha256=ckpts.expected_parent_contract_sha256,
-    )
+    if args.parent_checkpoint is not None:
+        ckpts.pretrained_path = str(args.parent_checkpoint.resolve(strict=True))
+    if args.parent_update is not None:
+        ckpts.expected_parent_update = args.parent_update
+    if args.parent_vocab is not None:
+        ckpts.libritts_vocab_path = str(args.parent_vocab.resolve(strict=True))
 
     dataset_config = OmegaConf.to_container(config.datasets, resolve=True)
     dataset_parameters = inspect.signature(SemanticVaeCelebVDubDataset).parameters
@@ -94,38 +122,8 @@ def main() -> None:
         ctc_lambda=config.model.ctc_lambda,
         repa_lambda=config.model.repa_lambda,
     )
-    source_state, ema_step = load_s2c_ema_state(
-        ckpts.pretrained_path,
-        expected_parent_contract_sha256=ckpts.expected_parent_contract_sha256,
-        expected_parent_update=ckpts.expected_parent_update,
-    )
-    migration = migrate_s2c_ema_into_model(
-        model,
-        source_state,
-        parent_path=ckpts.pretrained_path,
-        parent_sha256=ckpts.expected_parent_sha256,
-        parent_size=ckpts.expected_parent_size,
-        parent_contract_sha256=ckpts.expected_parent_contract_sha256,
-        parent_ema_step=ema_step,
-    )
-    assert migration.source_key_count == 313
-    assert migration.target_key_count == 710
-    assert migration.loaded_key_count == 303
-    assert len(migration.ignored_source_keys) == 10
-    assert len(migration.new_target_keys) == 407
-    assert "transformer.speaker_proj.weight" in migration.new_target_keys
-    assert not torch.count_nonzero(model.transformer.speaker_proj.weight)
-    assert isinstance(model.transformer.temporal_band, FixedTemporalBand)
-    assert model.transformer.temporal_band_bidirectional
-    assert all(block.temporal_band_bidirectional for block in model.transformer.transformer_blocks[:12])
-    assert model.transformer.repa_projector is not None
-    assert not any(k.startswith("transformer.temporal_band.") for k in migration.new_target_keys)
-    assert len([k for k in migration.new_target_keys if k.startswith("transformer.repa_projector.")]) == 6
-    for key, value in model.state_dict().items():
-        if key in source_state:
-            assert torch.equal(value, source_state[key]), f"Migration changed parent tensor {key}"
-    print("[OK] strict migration: source=313, target=710, loaded=303, ignored=10, new=407; loaded tensors exact", flush=True)
-    del source_state
+    check_libritts_transfer(model, config)
+    speaker_before = model.transformer.speaker_proj.weight.detach().clone()
     gc.collect()
 
     model.to(device).train()
@@ -180,7 +178,7 @@ def main() -> None:
         assert repa_norm > 0
         global_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), config.optim.max_grad_norm))
         assert math.isfinite(global_norm) and global_norm > 0
-        assert not torch.count_nonzero(model.transformer.speaker_proj.weight), "test must not update weights"
+        assert torch.equal(model.transformer.speaker_proj.weight, speaker_before.to(device)), "unexpected update"
         result = {
             "ctc_lambda": weight,
             "total_loss": float(loss),

@@ -113,7 +113,7 @@ From this experiment directory, use the existing environment and snapshot:
 
 ```bash
 source env.sh
-TASK_ROOT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_grid/GRID_CelebVDub_zeroshot_target_only_100k_150k_20261015"
+TASK_ROOT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_libritts_grid/GRID_CelebVDub_zeroshot_target_only_100k_150k_20261015"
 mkdir -p "$TASK_ROOT"
 setsid env PYTHONUNBUFFERED=1 bash src/aligndit/run/eval/eval_grid_zeroshot_100k_150k.sh \
   --root "$TASK_ROOT" --smoke > "$TASK_ROOT/smoke_master.log" 2>&1 < /dev/null &

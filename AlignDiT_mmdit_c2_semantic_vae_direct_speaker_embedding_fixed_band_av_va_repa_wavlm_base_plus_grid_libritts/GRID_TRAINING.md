@@ -21,7 +21,7 @@
 - 从同一份完整、对齐后的 WAV 提取固定 Semantic-VAE posterior sample（64 维 / 40 Hz）、
   CAM++（192 维 L2 单位向量）与 WavLM-Base+ 最后一层（768 维 FP16）目标。
   后验采样按 utterance ID 和 seed 666 确定；REPA 对齐、掩码与损失沿用原模型。
-- 为兼容 S2c 70k EMA 初始化，复用原模型的字符词表和固定 LibriSpeech latent 标准化参数；
+- 为兼容 S2c → LibriTTS 文本音频初始化，复用原模型的字符词表和固定 LibriSpeech latent 标准化参数；
   不使用验证集估计统计量。所有 checkpoint、词表和标准化资源均校验 SHA256。
 
 ## 准备
@@ -74,7 +74,7 @@ CUDA_VISIBLE_DEVICES=0 PYTHONPATH=src "$PYTHON" -u \
   --cache-root "${GRID_CACHE}_smoke"
 ```
 
-此检查加载真实 S2c 权重与 GRID 特征，验证 CTC 权重 0 / 0.03 时的 BF16 前向、总损失、
+此检查加载 LibriTTS 50k EMA 权重与 GRID 特征，验证 CTC 权重 0 / 0.03 时的 BF16 前向、总损失、
 固定带几何以及 speaker 和 REPA 的梯度；不执行 optimizer update，不保存训练 checkpoint。
 
 缓存结构：
@@ -114,7 +114,7 @@ tail -f logs/train_grid.log
 
 | 参数 | 值 |
 | --- | --- |
-| 初始化 | 原模型相同、SHA 固定的 S2c 70k EMA，GRID optimizer/update 从零开始 |
+| 初始化 | 本项目第一阶段的 LibriTTS 50k EMA，GRID optimizer/update 从零开始 |
 | 每卡 batch | 3,600 latent 帧，最多 32 条 |
 | 学习率 / LR warmup | 5e-5 / 20,000 updates |
 | CTC | 前 10k 为 0，10k–30k 线性增加到 0.03 |
@@ -132,7 +132,7 @@ tail -f logs/train_grid.log
 GRID checkpoint 默认存于：
 
 ```text
-${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_GRID_ctc003_warmup10k30k_40hz_char
+${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_libritts_GRID_ctc003_warmup10k30k_40hz_char
 ```
 
 训练入口会同时启动 TensorBoard（默认寻找 6020 起的空闲端口，可设置 `TENSORBOARD_PORT`），

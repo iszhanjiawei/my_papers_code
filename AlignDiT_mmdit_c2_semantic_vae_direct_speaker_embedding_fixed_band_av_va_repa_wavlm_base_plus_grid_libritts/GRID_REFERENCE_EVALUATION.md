@@ -53,7 +53,7 @@ verifies all outputs; it can resume after a failed metric stage.
 
 `GRID_CACHE_DIR` and `OUTPUT_DIR` override runtime locations. Defaults are under
 `/zjw524/projects/data/`, prefixed by `ROOT_PREFIX` where applicable. The default
-reference directory is `Grid_reference_celebvdub_s1_seed0_svae1000k_campplus_v1_fixed_band_av_va_repa_wavlm_base_plus_grid`;
+reference directory is `Grid_reference_celebvdub_s1_seed0_svae1000k_campplus_v1_fixed_band_av_va_repa_wavlm_base_plus_libritts_grid`;
 the output directory under the existing checkpoint folder is
 `eval_gridref_150000_repa_baseplus_pairseed0_cfgv2.0`.
 

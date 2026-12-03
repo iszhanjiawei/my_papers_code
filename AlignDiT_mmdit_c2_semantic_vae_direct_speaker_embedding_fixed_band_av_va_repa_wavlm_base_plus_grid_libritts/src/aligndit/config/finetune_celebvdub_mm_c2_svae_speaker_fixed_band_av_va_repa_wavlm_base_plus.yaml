@@ -12,7 +12,7 @@ datasets:
   repa_teacher_layer: 12
 
 model:
-  name: AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_grid_copy_ctc003_warmup10k30k
+  name: AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_libritts_grid_copy_ctc003_warmup10k30k
   repa_lambda: 0.1
   arch:
     # Gaussian logit bias on AV and its transpose on VA, at the aligned model rate.
@@ -29,4 +29,14 @@ model:
     repa_projector_dim: 2048
 
 ckpts:
-  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_grid_copy_ctc003_warmup10k30k_40hz_CelebVDub_char
+  initialization_mode: libritts_text_audio
+  libritts_run_name: AlignDiT_LibriTTS_c2_text_audio_12CA6A_svae_speaker_50k
+  pretrained_path: ${oc.env:LIBRITTS_CHECKPOINT,${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/${ckpts.libritts_run_name}/model_00050000.pt}
+  expected_parent_update: 50000
+  parent_contract_path: null  # LibriTTS checkpoints embed their own contract.
+  expected_parent_sha256: null
+  expected_parent_size: null
+  expected_parent_contract_sha256: null
+  s2c_sha256: 02e35cf3e0de2a10573fb6efd8e5b7cdf0c59a18ea07807f34e5c7bf9c1395c4
+  libritts_vocab_path: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/LibriTTS_text_audio_svae1000k_seed666_fp32/vocab.txt
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_libritts_grid_copy_ctc003_warmup10k30k_40hz_CelebVDub_char

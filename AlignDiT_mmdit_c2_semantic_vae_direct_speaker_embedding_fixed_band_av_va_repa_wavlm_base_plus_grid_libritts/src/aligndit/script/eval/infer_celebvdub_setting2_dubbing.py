@@ -10,7 +10,7 @@ import hashlib
 
 def main():
     original = Path(__file__).with_name("infer_celebvdub_setting2.py")
-    expected = "1dff009b3c96998eb8a9f03435e796041338b01046ab10203a40ccb595f0239a"
+    expected = "454d6a4c651f449cc3d76443ef1d762ed536ac1eefe389f26c59d06e01c3ef0d"
     if hashlib.sha256(original.read_bytes()).hexdigest() != expected:
         raise RuntimeError("Shared inference implementation changed; audit the dubbing adapter before use")
     source = original.read_text()
@@ -31,10 +31,10 @@ def main():
          'default=root / "alignDiT_idea6/my_papers_code/celebvdub_setting2/inference.jsonl"'),
         ('default=bench / "cache/lipvoicer_vsr_text"',
          'default=root / "alignDiT_idea6/my_papers_code/celebvdub_setting2/text"'),
-        ('default=bench / "results/fixed_band_av_va_repa_wavlm_base_plus_grid/Ours_150k"',
-         'default=bench / "results/fixed_band_av_va_repa_wavlm_base_plus_grid/setting2_gttext_dubbing/Ours_150k"'),
-        ('default=bench / "cache/fixed_band_av_va_repa_wavlm_base_plus_grid/ours_svae_campplus_setting2"',
-         'default=bench / "cache/fixed_band_av_va_repa_wavlm_base_plus_grid/ours_svae_campplus_setting2_gttext_dubbing"'),
+        ('default=bench / "results/fixed_band_av_va_repa_wavlm_base_plus_libritts_grid/Ours_150k"',
+         'default=bench / "results/fixed_band_av_va_repa_wavlm_base_plus_libritts_grid/setting2_gttext_dubbing/Ours_150k"'),
+        ('default=bench / "cache/fixed_band_av_va_repa_wavlm_base_plus_libritts_grid/ours_svae_campplus_setting2"',
+         'default=bench / "cache/fixed_band_av_va_repa_wavlm_base_plus_libritts_grid/ours_svae_campplus_setting2_gttext_dubbing"'),
     ]
     for before, after in substitutions:
         if source.count(before) != 1:
