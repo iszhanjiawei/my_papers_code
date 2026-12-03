@@ -1,4 +1,4 @@
-"""Validate real GRID features, S2c migration and adaptive-band + REPA gradients.
+"""Validate real GRID features, S2c migration and fixed AV/VA band + REPA gradients.
 
 This is a forward/backward integration test only: it does not update weights,
 write checkpoints, or start a training job. Select the GPU with
@@ -23,6 +23,7 @@ from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
 from aligndit.model.cfm_vt import CFM_VT
+from aligndit.model.fixed_temporal_band import FixedTemporalBand
 from aligndit.model.modules import PrecomputedAudioRepresentation
 from aligndit.model.grid_dataset import GridDataset
 from aligndit.model.semantic_vae_direct_migration import (
@@ -117,19 +118,22 @@ def main() -> None:
         parent_ema_step=ema_step,
     )
     assert migration.source_key_count == 313
-    assert migration.target_key_count == 714
+    assert migration.target_key_count == 710
     assert migration.loaded_key_count == 303
     assert len(migration.ignored_source_keys) == 10
-    assert len(migration.new_target_keys) == 411
+    assert len(migration.new_target_keys) == 407
     assert "transformer.speaker_proj.weight" in migration.new_target_keys
     assert not torch.count_nonzero(model.transformer.speaker_proj.weight)
-    assert model.transformer.temporal_band is not None and model.transformer.repa_projector is not None
-    assert len([k for k in migration.new_target_keys if k.startswith("transformer.temporal_band.")]) == 4
+    assert isinstance(model.transformer.temporal_band, FixedTemporalBand)
+    assert model.transformer.temporal_band_bidirectional
+    assert all(block.temporal_band_bidirectional for block in model.transformer.transformer_blocks[:12])
+    assert model.transformer.repa_projector is not None
+    assert not any(k.startswith("transformer.temporal_band.") for k in migration.new_target_keys)
     assert len([k for k in migration.new_target_keys if k.startswith("transformer.repa_projector.")]) == 6
     for key, value in model.state_dict().items():
         if key in source_state:
             assert torch.equal(value, source_state[key]), f"Migration changed parent tensor {key}"
-    print("[OK] strict migration: source=313, target=714, loaded=303, ignored=10, new=411; loaded tensors exact", flush=True)
+    print("[OK] strict migration: source=313, target=710, loaded=303, ignored=10, new=407; loaded tensors exact", flush=True)
     del source_state
     gc.collect()
 
@@ -176,14 +180,14 @@ def main() -> None:
         assert speaker_grad is not None and torch.isfinite(speaker_grad).all()
         speaker_grad_norm = float(speaker_grad.float().norm())
         assert speaker_grad_norm > 0
-        band_gradient = model.transformer.temporal_band.net[2].weight.grad
-        assert band_gradient is not None and torch.isfinite(band_gradient).all()
-        assert band_gradient[0].float().norm() > 0 and band_gradient[1].float().norm() > 0
+        offset = model.transformer.last_temporal_band_offset_seconds
+        sigma = model.transformer.last_temporal_band_sigma_seconds
+        assert torch.equal(offset, torch.zeros_like(offset))
+        assert torch.equal(sigma, torch.full_like(sigma, 0.100))
         repa_gradients = [p.grad for p in model.transformer.repa_projector.parameters()]
         assert all(g is not None and torch.isfinite(g).all() for g in repa_gradients)
         repa_norm = float(torch.stack([g.float().norm() for g in repa_gradients]).norm())
         assert repa_norm > 0
-        band_norm = float(band_gradient.float().norm())
         global_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), config.optim.max_grad_norm))
         assert math.isfinite(global_norm) and global_norm > 0
         assert not torch.count_nonzero(model.transformer.speaker_proj.weight), "test must not update weights"
@@ -192,7 +196,7 @@ def main() -> None:
             "total_loss": float(loss),
             **components,
             "speaker_grad_norm_pre_clip": speaker_grad_norm,
-            "temporal_band_output_grad_norm_pre_clip": band_norm,
+            "fixed_sigma_seconds": sigma[0, 0].item(),
             "repa_projector_grad_norm_pre_clip": repa_norm,
             "global_grad_norm_pre_clip": global_norm,
             "cuda_peak_allocated_gib": torch.cuda.max_memory_allocated(device) / 1024**3,

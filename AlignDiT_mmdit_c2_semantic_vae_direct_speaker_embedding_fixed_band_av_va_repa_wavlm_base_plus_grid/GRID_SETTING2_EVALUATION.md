@@ -1,5 +1,7 @@
 # GRID Setting2: real-dialogue dubbing, EMA 100k
 
+> The recorded scores and diagnostic results in this file belong to the adaptive-band GRID source experiment. Use this copy’s fixed-band checkpoint and a fresh output directory for a new evaluation.
+
 The target text is **always the real GRID dialogue**. No lip-reading transcript
 is used. This is Setting2 GTText dubbing, on the same 3,274 audited validation
 targets as Setting1, with a different utterance from the **same speaker** as
@@ -49,7 +51,7 @@ to checkpoint, pair assignment, configuration and sampling. Partial smoke result
 are explicitly marked and cannot be reported as full validation results.
 
 ```bash
-OUT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/GRID_s2_gttext_100k_seed0_nfe32_cfg5_2"
+OUT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_grid/GRID_s2_gttext_100k_seed0_nfe32_cfg5_2"
 mkdir -p "$OUT"
 setsid env PYTHONUNBUFFERED=1 bash src/aligndit/run/eval/eval_grid_s2_100k.sh \
   --output-dir "$OUT" --gpus 0,1 --workers-per-gpu 4 \
@@ -307,7 +309,7 @@ evaluator rechecks their audio/mouth/model bindings and file hashes.
 From this experiment directory, the reproducible entry point is:
 
 ```bash
-TASK_OUT="${ROOT_PREFIX:-}/zjw524/projects/data/evaluations/GRID_s2_target_only_100k_seed0_nfe32_cfg5_2"
+TASK_OUT="${ROOT_PREFIX:-}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_grid/GRID_s2_target_only_100k_seed0_nfe32_cfg5_2"
 mkdir -p "$TASK_OUT"
 setsid env PYTHONUNBUFFERED=1 bash src/aligndit/run/eval/eval_grid_s2_100k.sh \
   --text-conditioning target-only --output-dir "$TASK_OUT" \

@@ -1,5 +1,7 @@
 # Isolated Semantic-VAE C2 + speaker + adaptive temporal band
 
+> Historical description of the adaptive-band source experiment. The current fixed AV/VA configuration and launch commands are in the [README](README.md).
+
 This document describes the copied adaptive-band parent. For the current
 combined adaptive-band + WavLM-Base+ REPA experiment and launch commands, use
 [ADAPTIVE_BAND_WAVLM_REPA.md](ADAPTIVE_BAND_WAVLM_REPA.md). Historical validation

@@ -20,7 +20,7 @@ def select_model_text(reference_text, target_text, mode):
 
 def build_source():
     original = Path(__file__).with_name("infer_celebvdub_setting2.py")
-    expected = "895e471d00fcbba631f5527058dcd0c38dbf9f0ec0324331cc7bc8a91528229e"
+    expected = "e64e32f698fddfa86275acfb33f3e0ba5ec1464f660c71c0a7e5c3f172cae108"
     if hashlib.sha256(original.read_bytes()).hexdigest() != expected:
         raise RuntimeError("Shared inference implementation changed; audit the dubbing adapter before use")
     source = original.read_text()
@@ -39,10 +39,10 @@ def build_source():
          'default=root / "alignDiT_idea6/my_papers_code/celebvdub_setting2/inference.jsonl"'),
         ('default=bench / "cache/lipvoicer_vsr_text"',
          'default=root / "alignDiT_idea6/my_papers_code/celebvdub_setting2/text"'),
-        ('default=bench / "results/Ours_150k"',
-         'default=bench / "results/setting2_gttext_dubbing/Ours_150k"'),
-        ('default=bench / "cache/ours_svae_campplus_setting2"',
-         'default=bench / "cache/ours_svae_campplus_setting2_gttext_dubbing"'),
+        ('default=bench / "results/fixed_band_av_va_repa_wavlm_base_plus/Ours_150k"',
+         'default=bench / "results/fixed_band_av_va_repa_wavlm_base_plus/setting2_gttext_dubbing/Ours_150k"'),
+        ('default=bench / "cache/fixed_band_av_va_repa_wavlm_base_plus/ours_svae_campplus_setting2"',
+         'default=bench / "cache/fixed_band_av_va_repa_wavlm_base_plus/ours_svae_campplus_setting2_gttext_dubbing"'),
         ('parser.add_argument("--vsr-text-dir",',
          'parser.add_argument("--text-input-mode", choices=["reference-target", "target-only"], default="reference-target", help="Text passed to model.sample; audio prompt and speaker conditioning are unchanged")\n    parser.add_argument("--vsr-text-dir",'),
         ('text = reference_target_text(row["reference_text"], row["vsr_text"])',

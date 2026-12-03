@@ -1,5 +1,7 @@
 # GRID 外部参考零样本音色控制诊断（2026-10-15）
 
+> The recorded scores and diagnostic results in this file belong to the adaptive-band GRID source experiment. Use this copy’s fixed-band checkpoint and a fresh output directory for a new evaluation.
+
 ## 结论与范围
 
 当前生成确实明显保留目标 GRID 说话人的身份，但外部参考条件并未完全失效。显式 CAM++ 向量可以因果性地改变生成音色；当前的控制程度不足以压过视频关联的已见 GRID 声音。直接拼接参考文本没有解决问题，并使两个权重的目标内容 WER 变差。VAE 能重建外部参考音色，未发现 GT 音频误入生成条件的路径。

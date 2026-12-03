@@ -1,10 +1,19 @@
-# Current experiment: GRID
+# GRID 双向固定音视频注意力与 WavLM-Base+ REPA
 
-本目录是原 adaptive-band + CAM++ + Semantic-VAE + WavLM-Base+ REPA 模型的独立 GRID 训练副本。
-数据准备、训练命令、协议和验证说明见 **[GRID_TRAINING.md](GRID_TRAINING.md)**。
-GRID 入口为 `scripts/prepare_grid.sh` 和 `src/aligndit/run/train/finetune_grid.sh`。
+前 12 个 MM-DiT 块在 40 Hz 的音视频时间轴上共用一个高斯偏置，中心偏移为 0，σ 为 0.100 秒。音频查询视频时加上该偏置，视频查询音频时加上其转置。音频与音频、视频与视频的注意力保持原有计算。REPA 继续从第 10 个 MM-DiT 块的音频输出对齐 WavLM-Base+，损失权重为 0.1。
 
-下方保留上游说明；原模型的结构说明见 [ADAPTIVE_BAND_WAVLM_REPA.md](ADAPTIVE_BAND_WAVLM_REPA.md)。
+训练从本目录的[启动脚本](src/aligndit/run/train/finetune_grid.sh)进入。模型名、checkpoint 目录和 TensorBoard run 名称见[实验配置](src/aligndit/config/finetune_grid.yaml)。初始化沿用 S2c 70k EMA。此前 adaptive-band 的训练日志与指标属于源实验。
+
+GRID 的划分、缓存准备和训练参数见 [GRID 训练说明](GRID_TRAINING.md)。训练入口会启动本副本的 TensorBoard。
+
+沿用原项目的 REPA 训练脚本名或 Hydra 配置名，也会进入本副本的固定带实验。
+
+在本目录执行以下命令可用 CPU 检查双向注意力和 REPA 的集成。
+
+```bash
+source env.sh
+PYTHONPATH=src "${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python" -m aligndit.script.misc.smoke_test_fixed_temporal_band_bidirectional
+```
 
 # AlignDiT
 

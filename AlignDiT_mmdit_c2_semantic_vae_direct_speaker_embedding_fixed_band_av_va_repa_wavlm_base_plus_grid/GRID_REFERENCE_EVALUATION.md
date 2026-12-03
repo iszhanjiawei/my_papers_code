@@ -1,7 +1,6 @@
 # CelebV-Dub targets with independent GRID references
 
-This protocol evaluates the existing REPA lambda=0.1 EMA checkpoint at update
-150000, without fine-tuning. It uses exactly 213 target clips and one GRID
+This protocol uses the fixed AV/VA REPA checkpoint after it reaches update 150000. It uses exactly 213 target clips and one GRID
 reference utterance per target, not a target-by-speaker Cartesian product.
 
 ## Fixed inputs
@@ -40,6 +39,7 @@ external pretrained component has never seen a GRID speaker.
 From this project root, with the existing aligndit environment:
 
 ```bash
+mkdir -p logs
 setsid env PYTHONUNBUFFERED=1 EVAL_GPU=0 \
   bash src/aligndit/run/eval/eval_celebvdub_grid_reference_150k.sh \
   > logs/eval_grid_reference_150k.log 2>&1 &
@@ -53,7 +53,7 @@ verifies all outputs; it can resume after a failed metric stage.
 
 `GRID_CACHE_DIR` and `OUTPUT_DIR` override runtime locations. Defaults are under
 `/zjw524/projects/data/`, prefixed by `ROOT_PREFIX` where applicable. The default
-reference directory is `Grid_reference_celebvdub_s1_seed0_svae1000k_campplus_v1`;
+reference directory is `Grid_reference_celebvdub_s1_seed0_svae1000k_campplus_v1_fixed_band_av_va_repa_wavlm_base_plus_grid`;
 the output directory under the existing checkpoint folder is
 `eval_gridref_150000_repa_baseplus_pairseed0_cfgv2.0`.
 
@@ -89,7 +89,7 @@ sampling, text-induced extension, the sampler duration limit, deterministic
 pairing, separate speaker/emotion comparators, full identifiers, corpus WER,
 and manifest/output integrity.
 
-## Verified run: 2026-09-27
+## Historical adaptive-band run: 2026-09-27
 
 GPU 0 (RTX 4090) completed all 213 pairs using EMA update 150000. The 28 CPU
 tests, three-item real-weight smoke run, and full independent verifier passed.

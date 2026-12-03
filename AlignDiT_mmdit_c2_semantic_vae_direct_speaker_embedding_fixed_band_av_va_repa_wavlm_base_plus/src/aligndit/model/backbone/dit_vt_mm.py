@@ -26,6 +26,7 @@ import torch.nn.functional as F
 from x_transformers.x_transformers import apply_rotary_pos_emb
 
 from aligndit.model.adaptive_temporal_band import AdaptiveTemporalBand
+from aligndit.model.fixed_temporal_band import FixedTemporalBand
 from aligndit.model.modules import DiTCrossBlock, DownsampleLayer
 from cosyvoice.transformer.encoder import ConformerEncoder
 from f5_tts.model.backbones.dit import ConvPositionEmbedding, DiT
@@ -174,6 +175,7 @@ class MMDiTBlock_VT(DiTCrossBlock):
         attn_mask_enabled=True,
         text_dim=512,
         prompt_isolated_ca=True,
+        temporal_band_bidirectional=False,
     ):
         super().__init__(
             dim=dim,
@@ -193,6 +195,7 @@ class MMDiTBlock_VT(DiTCrossBlock):
         self.pe_attn_head = pe_attn_head
         self.attn_mask_enabled = attn_mask_enabled
         self.prompt_isolated_ca = prompt_isolated_ca
+        self.temporal_band_bidirectional = bool(temporal_band_bidirectional)
 
         # video stream 视频流独立参数
         self.v_attn_norm = AdaLayerNorm(dim)
@@ -275,9 +278,10 @@ class MMDiTBlock_VT(DiTCrossBlock):
                 )
                 key_mask = torch.cat([audio_key_mask, video_key_mask], dim=1)[:, None, None, :]
 
-            # Only audio queries receive the AV prior. Splitting queries keeps
-            # VA/VV on the original SDPA path and avoids a full joint-square
-            # additive mask or materializing one copy for every head. Keep
+            # Split queries to avoid a full joint-square additive mask or a
+            # materialized copy for every head. The fixed AV+VA experiment
+            # transposes the same pairwise prior onto VA; AA and VV stay zero.
+            # Legacy AV-only mode retains the original video SDPA path. Keep
             # this independent of padding-mask enablement: training deliberately
             # passes block_mask=None, but the temporal prior must stay active.
             audio_bias = F.pad(temporal_band_bias.to(q_a.dtype), (n_a, 0))[:, None]
@@ -286,8 +290,15 @@ class MMDiTBlock_VT(DiTCrossBlock):
             out_a = F.scaled_dot_product_attention(
                 q_a, key, value, attn_mask=audio_bias, dropout_p=0.0, is_causal=False
             )
+            video_bias = key_mask
+            if self.temporal_band_bidirectional:
+                # Keys are [audio, video], so pad on the RIGHT for video queries.
+                # Transpose, do not recompute with exchanged time/offset signs.
+                video_bias = F.pad(temporal_band_bias.transpose(-1, -2).to(q_v.dtype), (0, n_v))[:, None]
+                if key_mask is not None:
+                    video_bias = video_bias.masked_fill(~key_mask, float("-inf"))
             out_v = F.scaled_dot_product_attention(
-                q_v, key, value, attn_mask=key_mask, dropout_p=0.0, is_causal=False
+                q_v, key, value, attn_mask=video_bias, dropout_p=0.0, is_causal=False
             )
             out = torch.cat([out_a, out_v], dim=2)
         elif self.attn_mask_enabled and mask is not None:
@@ -415,7 +426,16 @@ class DiT_VT_MMDiT(DiT):
         repa_layer=None,
         repa_target_dim=None,
         repa_projector_dim=None,
+        temporal_band_mode="adaptive",
+        temporal_band_fixed_offset_seconds=0.0,
+        temporal_band_fixed_sigma_seconds=0.100,
+        temporal_band_bidirectional=False,
     ):
+        if type(temporal_band_bidirectional) is not bool:
+            raise TypeError("temporal_band_bidirectional must be a bool")
+        if temporal_band_bidirectional and (not temporal_band_enabled or temporal_band_mode != "fixed"):
+            raise ValueError("temporal_band_bidirectional requires an enabled fixed temporal band")
+        self.temporal_band_bidirectional = temporal_band_bidirectional
         super().__init__(
             dim=dim,
             depth=depth,
@@ -532,7 +552,7 @@ class DiT_VT_MMDiT(DiT):
         }
         self.transformer_blocks = nn.ModuleList(
             [
-                MMDiTBlock_VT(**text_block_kwargs)
+                MMDiTBlock_VT(**text_block_kwargs, temporal_band_bidirectional=temporal_band_bidirectional)
                 if i < self.n_mm_layers
                 else AudioTextDiTBlock(**text_block_kwargs)
                 if i < self.n_text_layers
@@ -581,8 +601,12 @@ class DiT_VT_MMDiT(DiT):
 
         # Construct only after all inherited parameter initialization. Disabled
         # runs retain exactly the parent's state-dict keys and RNG behavior;
-        # enabling the feature adds just the shared two-layer predictor.
+        # adaptive mode adds just the shared two-layer predictor. Fixed mode
+        # has no parameters/buffers and also preserves inherited RNG behavior.
         self.temporal_band_enabled = bool(temporal_band_enabled)
+        if temporal_band_mode not in ("adaptive", "fixed"):
+            raise ValueError("temporal_band_mode must be 'adaptive' or 'fixed'")
+        self.temporal_band_mode = temporal_band_mode
         self.temporal_band = None
         self.last_temporal_band_offset_seconds = None
         self.last_temporal_band_sigma_seconds = None
@@ -590,16 +614,25 @@ class DiT_VT_MMDiT(DiT):
         if self.temporal_band_enabled:
             if self.n_mm_layers == 0:
                 raise ValueError("temporal_band_enabled requires at least one multimodal block")
-            self.temporal_band = AdaptiveTemporalBand(
-                dim=dim,
-                hidden_dim=temporal_band_hidden_dim,
-                audio_fps=temporal_band_audio_fps,
-                video_fps=temporal_band_video_fps,
-                max_offset_seconds=temporal_band_max_offset_seconds,
-                min_sigma_seconds=temporal_band_min_sigma_seconds,
-                max_sigma_seconds=temporal_band_max_sigma_seconds,
-                init_sigma_seconds=temporal_band_init_sigma_seconds,
-            )
+            if self.temporal_band_mode == "fixed":
+                self.temporal_band = FixedTemporalBand(
+                    dim=dim,
+                    audio_fps=temporal_band_audio_fps,
+                    video_fps=temporal_band_video_fps,
+                    offset_seconds=temporal_band_fixed_offset_seconds,
+                    sigma_seconds=temporal_band_fixed_sigma_seconds,
+                )
+            else:
+                self.temporal_band = AdaptiveTemporalBand(
+                    dim=dim,
+                    hidden_dim=temporal_band_hidden_dim,
+                    audio_fps=temporal_band_audio_fps,
+                    video_fps=temporal_band_video_fps,
+                    max_offset_seconds=temporal_band_max_offset_seconds,
+                    min_sigma_seconds=temporal_band_min_sigma_seconds,
+                    max_sigma_seconds=temporal_band_max_sigma_seconds,
+                    init_sigma_seconds=temporal_band_init_sigma_seconds,
+                )
             if abs(self.temporal_band.audio_fps / self.temporal_band.video_fps - self.audio_video_ratio) > 1e-6:
                 raise ValueError("temporal-band audio/video frame-rate ratio must match audio_video_ratio")
 
@@ -869,7 +902,9 @@ class DiT_VT_MMDiT(DiT):
         temporal_band_bias = None
         if self.temporal_band is not None:
             # v is already branch-specific (including null-video embedding for
-            # CFG TTS/unconditional branches). Never predict from raw video here.
+            # CFG TTS/unconditional branches). Adaptive mode reads this content;
+            # fixed mode uses only its shape/device and has identical geometry
+            # in every branch. Never predict adaptive bands from raw video here.
             offset_seconds, sigma_seconds = self.temporal_band(v, seq_len)
             temporal_band_bias = self.temporal_band.bias(offset_seconds, sigma_seconds, video_len)
             self.last_temporal_band_offset_seconds = offset_seconds.detach()

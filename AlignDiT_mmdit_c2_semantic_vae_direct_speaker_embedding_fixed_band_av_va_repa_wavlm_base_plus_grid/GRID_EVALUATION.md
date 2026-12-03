@@ -1,5 +1,7 @@
 # GRID validation Setting1 evaluation
 
+> The recorded scores and diagnostic results in this file belong to the adaptive-band GRID source experiment. Use this copy’s fixed-band checkpoint and a fresh output directory for a new evaluation.
+
 This experiment evaluates its GRID-trained checkpoint on all **3,274** audited
 validation clips. Training clips are excluded. The reference is the same clip's
 complete canonical MPG audio, matching the existing Setting1 oracle prompt
@@ -41,7 +43,7 @@ recomputes corpus WER and verifies coverage. Runtime artifacts stay outside Git.
 Run from this project (adjust `ROOT_PREFIX` as in `env.sh`):
 
 ```bash
-OUT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/GRID_s1_100k_seed0_nfe32_cfg5_2"
+OUT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_grid/GRID_s1_100k_seed0_nfe32_cfg5_2"
 mkdir -p "$OUT"
 setsid env PYTHONUNBUFFERED=1 bash src/aligndit/run/eval/eval_grid_s1_100k.sh \
   --output-dir "$OUT" --gpus 0,1 --workers-per-gpu 4 \

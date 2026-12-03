@@ -1,5 +1,7 @@
 # Adaptive temporal band + WavLM-Base+ REPA
 
+> Historical description of the adaptive-band source experiment. The current fixed AV/VA configuration and launch commands are in the [README](README.md).
+
 This project is an independent source copy of
 `AlignDiT_mmdit_c2_semantic_vae_direct_speaker_embedding_adaptive_band`.
 The copy was committed before integration. It contains its own implementation;

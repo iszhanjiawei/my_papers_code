@@ -38,14 +38,10 @@ Python 入口为 `aligndit.script.eval.infer_celebvdub_setting2_dubbing`，支�
 ## 输出与评分
 
 输出分别为仓库外 benchmark 的
-`results/setting2_gttext_dubbing/{Ours_100k,Ours_150k,Ours_200k}/`，
+`results/fixed_band_av_va_repa_wavlm_base_plus/setting2_gttext_dubbing/{Ours_100k,Ours_150k,Ours_200k}/`，
 保存 16 kHz 单声道 WAV、逐条 GT 台词与参考哈希、`run_config.json`、生成覆盖记录和四项指标。
 参考 posterior latent / CAM++ 缓存单独保存，不使用历史同句参考或目标声学数组。
 
 WER 为 corpus 编辑总数 / 1,721 个参考词 ×100%；其他三项按完整 115 条取样本均值。
 SPKSIM 对跨句参考音频，EMOSIM 对目标 GT 情感分类分数，AVSync 为 AV-HuBERT 帧余弦，
 不是 SyncNet / LSE-D。参考说话人身份为自动筛选结果，尚未人工核验。
-
-三权重批量入口：`Video-to-Speech-benchmark/scripts/run_setting2_gttext_dubbing.py`。
-最终报告为 `reports/setting2_gttext_dubbing.md`，机器汇总为
-`results/setting2_gttext_dubbing/summary.json`。日志、生成音频、缓存与评分不提交 Git。

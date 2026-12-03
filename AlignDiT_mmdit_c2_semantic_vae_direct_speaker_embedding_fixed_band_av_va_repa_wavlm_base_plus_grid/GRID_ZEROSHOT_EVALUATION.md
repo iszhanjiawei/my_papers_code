@@ -1,5 +1,7 @@
 # GRID targets with frozen CelebV-Dub references
 
+> The recorded scores and diagnostic results in this file belong to the adaptive-band GRID source experiment. Use this copy’s fixed-band checkpoint and a fresh output directory for a new evaluation.
+
 This evaluation uses this snapshot's GRID Semantic-VAE/CAM++ C2 model and its
 own EMA 100,000 and 150,000 checkpoints. It does not run, replace or import the
 five model implementations/results shipped in `zero-shot-Grid/`.
@@ -111,7 +113,7 @@ From this experiment directory, use the existing environment and snapshot:
 
 ```bash
 source env.sh
-TASK_ROOT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/GRID_CelebVDub_zeroshot_target_only_100k_150k_20261015"
+TASK_ROOT="${ROOT_PREFIX}/zjw524/projects/data/evaluations/fixed_band_av_va_repa_wavlm_base_plus_grid/GRID_CelebVDub_zeroshot_target_only_100k_150k_20261015"
 mkdir -p "$TASK_ROOT"
 setsid env PYTHONUNBUFFERED=1 bash src/aligndit/run/eval/eval_grid_zeroshot_100k_150k.sh \
   --root "$TASK_ROOT" --smoke > "$TASK_ROOT/smoke_master.log" 2>&1 < /dev/null &

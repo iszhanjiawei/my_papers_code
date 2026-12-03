@@ -7,7 +7,7 @@ import numpy as np
 
 from aligndit.script.eval import infer_celebvdub_setting2_dubbing as adapter
 from aligndit.script.eval.infer_celebvdub_grid_reference import make_sampling_inputs
-from aligndit.script.eval.verify_setting2_target_only_wer import s1_imported_code_hash, word_edits
+from aligndit.script.eval.verify_setting2_target_only_wer import validate_ablation_pair, word_edits
 
 
 class TargetOnlyTests(unittest.TestCase):
@@ -47,12 +47,16 @@ class TargetOnlyTests(unittest.TestCase):
         self.assertEqual(word_edits("one two", ""), (2, 2))
         self.assertEqual(word_edits("one", " one "), (0, 1))
 
-    def test_historical_helper_audit_ignores_only_unused_s1_functions(self):
-        source = "VALUE = 1\ndef build_model():\n return VALUE\ndef run():\n pass\n"
-        fingerprint = s1_imported_code_hash(source)
-        self.assertEqual(fingerprint, s1_imported_code_hash(source.replace(" pass", " return 42")))
-        self.assertNotEqual(fingerprint, s1_imported_code_hash(source.replace("VALUE = 1", "VALUE = 2")))
-        self.assertNotEqual(fingerprint, s1_imported_code_hash(source.replace("return VALUE", "return 42")))
+    def test_fixed_band_ablation_shares_checkpoint_and_source(self):
+        combined = {"text_input_mode": "reference-target", "reference_text_conditioned": True,
+                    "text_source": "supplied_target_GT_dialogue; reference transcript from explicit different utterance",
+                    "checkpoint": "fixed/model.pt", "source_sha256": {"helper.py": "hash"}}
+        target = {**combined, "text_input_mode": "target-only", "reference_text_conditioned": False,
+                  "text_source": "supplied_target_GT_dialogue_only"}
+        validate_ablation_pair(target, combined)
+        for changes in ({"source_sha256": {"helper.py": "other"}}, {"checkpoint": "adaptive/model.pt"}):
+            with self.assertRaises(ValueError):
+                validate_ablation_pair({**target, **changes}, combined)
 
 
 if __name__ == "__main__":

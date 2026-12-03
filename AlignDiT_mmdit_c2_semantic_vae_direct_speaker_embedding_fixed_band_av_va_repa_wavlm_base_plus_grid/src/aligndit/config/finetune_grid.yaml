@@ -1,9 +1,9 @@
 defaults:
-  - finetune_celebvdub_mm_c2_svae_speaker_adaptive_band_repa_wavlm_base_plus
+  - finetune_celebvdub_mm_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus
   - _self_
 
 # Keep S2c 70k EMA initialization, tokenizer/LibriSpeech normalization, 64-D
-# posterior samples, 12 MM blocks, CAM++, adaptive band and WavLM-Base+ REPA.
+# posterior samples, 12 MM blocks, CAM++, bidirectional fixed band and WavLM-Base+ REPA.
 # GRID's existing train/val split is preserved by prepare_grid.py.
 datasets:
   name: GRID
@@ -29,8 +29,8 @@ optim:
   run_until_update: 200000
 
 model:
-  name: AlignDiT_MMDiT_c2_svae_speaker_adaptive_band_repa_wavlm_base_plus_GRID_ctc003_warmup10k30k
+  name: AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_GRID_ctc003_warmup10k30k
 
 ckpts:
   logger: tensorboard
-  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_adaptive_band_repa_wavlm_base_plus_GRID_ctc003_warmup10k30k_40hz_char
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_GRID_ctc003_warmup10k30k_40hz_char

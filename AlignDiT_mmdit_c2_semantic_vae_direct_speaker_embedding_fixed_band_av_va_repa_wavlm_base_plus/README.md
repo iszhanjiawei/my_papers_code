@@ -1,9 +1,19 @@
-# Current experiment
+# CelebV-Dub 双向固定音视频注意力与 WavLM-Base+ REPA
 
-This independent copy of the adaptive-band speaker experiment adds WavLM-Base+
-REPA with fixed weight 0.1. The adaptive temporal band and delayed CTC schedule
-remain enabled. See [ADAPTIVE_BAND_WAVLM_REPA.md](ADAPTIVE_BAND_WAVLM_REPA.md)
-for the combined experiment's configuration, validation and launch commands.
+前 12 个 MM-DiT 块在 40 Hz 的音视频时间轴上共用一个高斯偏置，中心偏移为 0，σ 为 0.100 秒。音频查询视频时加上该偏置，视频查询音频时加上其转置。音频与音频、视频与视频的注意力保持原有计算。REPA 继续从第 10 个 MM-DiT 块的音频输出对齐 WavLM-Base+，损失权重为 0.1。
+
+训练从本目录的[启动脚本](src/aligndit/run/train/finetune_celebvdub_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_4x4090.sh)进入。模型名、checkpoint 目录和 TensorBoard run 名称见[实验配置](src/aligndit/config/finetune_celebvdub_mm_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus.yaml)。初始化沿用 S2c 70k EMA。此前 adaptive-band 的训练日志与指标属于源实验。
+
+正式训练时先运行 `bash scripts/start_fixed_band_av_va_repa_tensorboard.sh` 启动本副本的 TensorBoard。训练后的 CelebV-Dub Setting 1 评测使用[四指标入口](src/aligndit/run/eval/eval_celebvdub_s1_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus.sh)。
+
+沿用原项目的 REPA 训练脚本名或 Hydra 配置名，也会进入本副本的固定带实验。
+
+在本目录执行以下命令可用 CPU 检查双向注意力和 REPA 的集成。
+
+```bash
+source env.sh
+PYTHONPATH=src "${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python" -m aligndit.script.misc.smoke_test_fixed_temporal_band_bidirectional
+```
 
 # AlignDiT
 

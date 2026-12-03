@@ -1,12 +1,6 @@
 # GRID 训练
 
-本目录是 `AlignDiT_mmdit_c2_semantic_vae_direct_speaker_embedding_adaptive_band_repa_wavlm_base_plus`
-的独立源码副本，先逐文件复制并验证一致，再接入 GRID。原目录保持不变。模型仍使用
-Semantic-VAE Direct-C2、CAM++ speaker embedding、adaptive temporal band 和 WavLM-Base+ REPA。
-
-本次已完成全量源数据审计、清单冻结、全部特征提取与完整校验；四卡训练已实际产生
-optimizer updates 和 TensorBoard loss。外部端口转发地址仍待桌面端确认。
-实际训练状态见末尾本机运行记录；下方命令用于复现和断点续跑。
+本副本使用双向固定高斯音视频注意力（40 Hz，偏移 0，σ = 0.100 秒），沿用 GRID 的数据划分、特征缓存、CAM++ 和 WavLM-Base+ REPA。
 
 ## 数据协议
 
@@ -81,7 +75,7 @@ CUDA_VISIBLE_DEVICES=0 PYTHONPATH=src "$PYTHON" -u \
 ```
 
 此检查加载真实 S2c 权重与 GRID 特征，验证 CTC 权重 0 / 0.03 时的 BF16 前向、总损失、
-speaker / adaptive-band / REPA 梯度；不执行 optimizer update，不保存训练 checkpoint。
+固定带几何以及 speaker 和 REPA 的梯度；不执行 optimizer update，不保存训练 checkpoint。
 
 缓存结构：
 
@@ -138,7 +132,7 @@ tail -f logs/train_grid.log
 GRID checkpoint 默认存于：
 
 ```text
-${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_adaptive_band_repa_wavlm_base_plus_GRID_ctc003_warmup10k30k_40hz_char
+${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_fixed_band_av_va_repa_wavlm_base_plus_GRID_ctc003_warmup10k30k_40hz_char
 ```
 
 训练入口会同时启动 TensorBoard（默认寻找 6020 起的空闲端口，可设置 `TENSORBOARD_PORT`），
@@ -149,7 +143,11 @@ logdir 为本副本 `runs/` 下的 GRID run，checkpoint 和日志不会写入�
 当前实现提供 GRID 训练及前向/反向检查。val 留作后续独立生成评测；本目录继承的 CelebV-Dub
 推理脚本有其原始测试协议，不能直接作为 GRID 验证集评测入口。
 
-## 本机验证记录（2026-10-12）
+## 源 adaptive-band 实验的历史记录
+
+以下验证、训练进度、路径和端口属于原 GRID 模型。
+
+### 本机验证记录（2026-10-12）
 
 本次实际保留训练 **29,531** 条、验证 **3,274** 条，两个 split 无 utterance 交集，均含 33 名说话人。
 训练集含 67 条 74 帧样本，验证集含 6 条，其余均为 75 帧，总时长约 27.33669 小时。
@@ -189,7 +187,7 @@ ${ROOT_PREFIX}/zjw524/projects/data/GRID_svae1000k_sample_seed666_fp32/source_au
 `logs/grid_model_smoke.log` 中，日志与缓存均不提交 Git。
 容量检查日志为 `logs/grid_batch30_capacity.log`。
 
-## 本机运行记录（2026-10-12）
+### 本机运行记录（2026-10-12）
 
 全量缓存验收通过：`complete.json` 与 `coverage_report.json` 内容完全一致，
 `complete=true`、`selection.mode=full`、`missing=[]`、`invalid=[]`。
