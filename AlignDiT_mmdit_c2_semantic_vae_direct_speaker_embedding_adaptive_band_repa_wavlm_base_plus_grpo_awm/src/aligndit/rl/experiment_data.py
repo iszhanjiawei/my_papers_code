@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import random
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import torch
@@ -66,6 +67,73 @@ def stratified_sample(pairs, count, seed):
         hi = (index + 1) * len(ordered) // count
         selected.append(ordered[rng.randrange(lo, hi)])
     rng.shuffle(selected)
+    return selected
+
+
+def with_protocol(pair, protocol):
+    """Construct the requested version of a target using an audited cross-utterance pair."""
+    if protocol == "s2":
+        return dict(pair, protocol=protocol)
+    if protocol == "s1":
+        return dict(pair, protocol=protocol, reference_key=pair["target_key"],
+                    reference_text=pair["target_text"], reference_seconds=pair["seconds"], cosine=1.0)
+    raise ValueError(f"Unknown dubbing protocol {protocol!r}")
+
+
+def formal_training_batches(pairs, batch_size, same_conditions, seed):
+    """Yield full batches from seeded shuffled passes, independent of the protocol mix."""
+    if not 0 <= same_conditions <= batch_size or not 1 <= batch_size <= len(pairs):
+        raise ValueError("Invalid condition batch or protocol mix")
+    ordered = sorted(pairs, key=lambda p: p["target_key"])
+    if len({p["target_key"] for p in ordered}) != len(ordered):
+        raise ValueError("Formal training requires one original reference per target")
+    batch = []
+    epoch = 0
+    while True:
+        permutation = ordered.copy()
+        random.Random(seed_for(seed, "formal-targets", epoch)).shuffle(permutation)
+        if batch:
+            # At a pass boundary only, move targets already in the partial batch
+            # away from its remaining slots. Each pass still visits every target.
+            used = {p["target_key"] for p in batch}
+            permutation.sort(key=lambda p: p["target_key"] in used)
+        for pair in permutation:
+            batch.append(pair)
+            if len(batch) == batch_size:
+                yield [with_protocol(p, "s1" if i < same_conditions else "s2")
+                       for i, p in enumerate(batch)]
+                batch = []
+        epoch += 1
+
+
+def formal_dev_pairs(pairs, count, seed):
+    """Pair both protocols on a fixed, length-stratified and source-diverse dev sample."""
+    if not 0 < count <= len(pairs):
+        raise ValueError("Formal dev target count exceeds available conditions")
+    strata = defaultdict(list)
+    for pair in sorted(pairs, key=lambda p: p["target_key"]):
+        seconds = pair["seconds"]
+        words = len(pair["target_text"].split())
+        strata[(seconds >= 2, seconds >= 4, seconds >= 8, words > 5, words > 12)].append(pair)
+    rng = random.Random(seed_for(seed, "formal-paired-dev"))
+    # Largest-remainder allocation preserves the distribution across joint
+    # duration and transcript-length strata, including the under-two-second tail.
+    quotas = {s: len(rows) * count // len(pairs) for s, rows in strata.items()}
+    remainders = sorted(strata, key=lambda s: (-(len(strata[s])*count % len(pairs)), s))
+    for s in remainders[:count - sum(quotas.values())]:
+        quotas[s] += 1
+    slots = [s for s in sorted(quotas) for _ in range(quotas[s])]
+    rng.shuffle(slots)
+    for rows in strata.values():
+        rng.shuffle(rows)
+    source_counts = Counter()
+    selected = []
+    for s in slots:
+        rows = strata[s]
+        index = min(range(len(rows)), key=lambda i: source_counts[rows[i]["target_key"].split("/")[2]])
+        pair = rows.pop(index)
+        source_counts[pair["target_key"].split("/")[2]] += 1
+        selected.extend(with_protocol(pair, protocol) for protocol in ("s1", "s2"))
     return selected
 
 

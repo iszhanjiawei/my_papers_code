@@ -1,4 +1,4 @@
-"""Cross-utterance ODE rollouts and endpoint matching for AlignDiT post-training."""
+"""Same- and cross-utterance ODE rollouts and endpoint matching for AlignDiT."""
 
 from __future__ import annotations
 
@@ -14,8 +14,10 @@ from aligndit.model.speaker_embedding import load_speaker_embedding, validate_sp
 from aligndit.script.eval.infer_celebvdub_grid_reference import make_sampling_inputs, reference_target_text
 from aligndit.script.eval.infer_celebvdub_semantic_vae_s1 import (
     build_model,
+    decode_target_segment,
     load_composed_config,
     load_normalization,
+    setting1_inputs,
 )
 from aligndit.script.eval.semantic_vae_decoder import (
     HOP_LENGTH,
@@ -65,12 +67,36 @@ class AWMSource:
     def condition(self, pair: dict) -> DubbingCondition:
         target = self.records[pair["target_key"]]
         reference = self.records[pair["reference_key"]]
-        if target["utterance_key"] == reference["utterance_key"] or target["video_id"] != reference["video_id"]:
-            raise ValueError("Expected distinct training utterances from the paired source video")
+        protocol = pair.get("protocol", "s2")
+        same = target["utterance_key"] == reference["utterance_key"]
+        if protocol not in ("s1", "s2") or same != (protocol == "s1") or target["video_id"] != reference["video_id"]:
+            raise ValueError(f"Invalid {protocol} conditioning pair: {target['utterance_key']}, {reference['utterance_key']}")
         reference_audio = self.celeb / "audio" / reference["audio_relative_path"]
         speaker = load_speaker_embedding(
             reference_audio, self.celeb / "campplus_spk_emb_zh_en_16k", audio_root=self.celeb / "audio"
         )
+        if protocol == "s1":
+            prompt, full_video, text = setting1_inputs(target, self.cache, self.mean, self.std, self.device)
+            prompt_frames = target_frames = int(target["latent_frames"])
+            samples = int(target["original_num_samples"])
+        else:
+            prompt, full_video, text, prompt_frames, target_frames, samples = self._cross_inputs(target, reference)
+        return DubbingCondition(
+            target_key=target["utterance_key"],
+            reference_key=reference["utterance_key"],
+            target_text=target["text"].strip().lower(),
+            target_audio=self.celeb / "audio" / target["audio_relative_path"],
+            reference_audio=reference_audio,
+            prompt=prompt,
+            video=full_video,
+            speaker=speaker.to(self.device)[None],
+            tokens=list_str_to_idx([text], self.model.vocab_char_map).to(self.device),
+            prompt_frames=prompt_frames,
+            target_frames=target_frames,
+            target_samples=samples,
+        )
+
+    def _cross_inputs(self, target, reference):
         latent = np.load(self.cache / reference["latent_relative_path"], allow_pickle=False)
         if latent.shape != (reference["latent_frames"], LATENT_DIM) or latent.dtype != np.float32:
             raise ValueError(f"Invalid reference posterior for {reference['utterance_key']}")
@@ -87,32 +113,13 @@ class AWMSource:
         target_text = target["text"].strip().lower()
         text = reference_target_text(reference["text"].strip().lower(), target_text)
         prompt, full_video, prompt_frames, _, _ = make_sampling_inputs(latent, video, text, self.mean, self.std)
-        tokens = list_str_to_idx([text], self.model.vocab_char_map).to(self.device)
-        return DubbingCondition(
-            target_key=target["utterance_key"],
-            reference_key=reference["utterance_key"],
-            target_text=target_text,
-            target_audio=self.celeb / "audio" / target["audio_relative_path"],
-            reference_audio=reference_audio,
-            prompt=torch.from_numpy(prompt).to(self.device)[None],
-            video=torch.from_numpy(full_video).to(self.device)[None],
-            speaker=speaker.to(self.device)[None],
-            tokens=tokens,
-            prompt_frames=prompt_frames,
-            target_frames=target_frames,
-            target_samples=samples,
-        )
+        return (torch.from_numpy(prompt).to(self.device)[None], torch.from_numpy(full_video).to(self.device)[None],
+                text, prompt_frames, target_frames, samples)
 
     @torch.no_grad()
     def decode(self, endpoint: torch.Tensor, condition: DubbingCondition) -> torch.Tensor:
-        start = condition.prompt_frames
-        target = endpoint[:, start : start + condition.target_frames].to(self.device, torch.float32)
-        raw = target * self.std_tensor + self.mean_tensor
-        wave = self.decoder(raw.transpose(1, 2))
-        expected = (1, 1, condition.target_frames * HOP_LENGTH)
-        if wave.shape != expected or not torch.isfinite(wave).all():
-            raise ValueError(f"Invalid decoder output for {condition.target_key}: {tuple(wave.shape)}")
-        return wave[0, 0, : condition.target_samples].float().cpu().contiguous()
+        return decode_target_segment(self.decoder, endpoint, condition.prompt_frames, condition.target_frames,
+                                     condition.target_samples, self.mean_tensor, self.std_tensor)[0]
 
     @torch.no_grad()
     def rollout(self, condition: DubbingCondition, seed: int, nfe: int = 32):
@@ -148,7 +155,9 @@ class AWMSource:
     def loss(self, endpoint, condition: DubbingCondition, reference, seed: int, k: int):
         if k < 1:
             raise ValueError("k must be positive")
-        length = condition.video.shape[1]
+        # S1's CFM sampler may extend the audio to fit its duplicated text
+        # while keeping the original two-segment video. S2 pads both upfront.
+        length = min(4096, max(condition.video.shape[1], condition.tokens.shape[1] + 1))
         if endpoint.shape != (1, length, LATENT_DIM):
             raise ValueError(f"Expected [1,{length},{LATENT_DIM}] endpoint, got {tuple(endpoint.shape)}")
         model = self.model
@@ -171,7 +180,7 @@ class AWMSource:
             text=condition.tokens.expand(k, -1),
             text_mask=(condition.tokens != -1).expand(k, -1),
             video=condition.video.expand(k, -1, -1),
-            complementary_mask=prompt_mask.expand(k, -1),
+            complementary_mask=prompt_mask[:, :condition.video.shape[1]].expand(k, -1),
             generation_mask=(~prompt_mask).expand(k, -1),
             speaker_embedding=condition.speaker.expand(k, -1),
             cache=False,

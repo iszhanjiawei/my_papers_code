@@ -8,6 +8,23 @@
 - 评分使用 faster-whisper-large-v3 的英文 1−WER、AV-HuBERT 联合特征帧余弦、WavLM-Large + ECAPA 对跨句参考的声纹余弦、emotion2vec+ 对目标 GT 的分类分数余弦。为训练原视频按需生成 25 fps 的 96×96 嘴部裁剪。不同运行可共用奖励缓存。[评分模型](src/aligndit/rl/reward_worker.py) · [嘴部裁剪](src/aligndit/rl/mouths.py)
 - 两步端到端验证使用真实配对和 32 NFE，每轮两个条件、每个条件两个候选。梯度范数为 0.27470 和 0.78121。原评测器严格载入 `model_150002.pt` 的全部 714 项 EMA 状态。在 8 个开发视频上将真实 GT 音频提前或滞后 80 ms，AVSync 均值由 1.00000 分别降到 0.27605、0.27207。正式配音质量由固定协议的单次生成评测。[独立时移诊断入口](src/aligndit/rl/check_sync.py)
 
+## 1,000 步正式后训练
+
+两组均从原始 150k EMA 初始化，seed 为 666。每步从同一随机排列取 8 个目标，每个目标以 4 个初噪独立生成候选，32 条候选累计一次梯度更新。1,000 步覆盖 8,000 个互异目标。主实验每批使用 6 个跨句参考和 2 个同句参考，对照每批全部使用跨句参考。两组共用台词顺序、每候选的噪声种子、32 NFE、学习率、奖励权重、冻结参考模型和 EMA 配置。Setting 1 训练共用历史同句推理的输入构造与解码，Setting 2 使用跨句参考和由视频确定的目标时长。
+
+在实验目录运行以下命令。四张卡分成两对，每对分别用于策略和奖励。用相同命令可以从已保存的训练状态接续。
+
+```bash
+dir=runs/grpo_awm/formal_1k_20261204
+mkdir -p "$dir"
+setsid bash scripts/run_formal_awm.sh "$dir" mixed 0 1 < /dev/null >> "$dir/mixed.log" 2>&1 &
+echo $! > "$dir/mixed.pid"
+setsid bash scripts/run_formal_awm.sh "$dir" cross 2 3 < /dev/null >> "$dir/cross.log" 2>&1 &
+echo $! > "$dir/cross.pid"
+```
+
+开发集固定 256 个目标，每个目标评同句、跨句两种协议，覆盖 203 个源视频和 47 个短于两秒的目标。每 250 步评估 EMA，各协议独立汇总 WER 及三项余弦指标。第一次周期评测同时用冻结参考补算第 0 步。期末从四个里程碑筛出两名，连同基线按 666、667、668 三个种子复评。优先选择两套开发 WER 均不升且同句 SPKSIM 不降的权重，再按较差一套 WER 的变化、两套平均 WER 变化、同句 SPKSIM 和较早步数排序。所有权重均未达标时，输出标记为探索性。各组独立执行原有的 213 条 Setting 1 和 115 条 Setting 2 正式评测。对照组结束后另行回评此前的 0/50/100/150/200 步权重。训练损失可在总运行目录的 TensorBoard 查看。[正式训练入口](scripts/run_formal_awm.sh)
+
 ## 本机运行
 
 在副本根目录执行。下例使用四张可见 CUDA 卡，每个训练轮次使用一张策略卡和一张奖励卡，完整计算一个采样批的奖励尺度。先导与主训练分配到不同卡对，均从同一 150k EMA 开始。外部设置 `CUDA_VISIBLE_DEVICES` 会重映射逻辑卡号。正式评测入口接收物理卡号。

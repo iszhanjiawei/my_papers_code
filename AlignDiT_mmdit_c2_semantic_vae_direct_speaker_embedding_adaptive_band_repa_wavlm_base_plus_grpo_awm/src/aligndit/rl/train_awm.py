@@ -4,6 +4,7 @@ import argparse
 import copy
 import fcntl
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -14,7 +15,10 @@ from pathlib import Path
 import torch
 from torch.utils.tensorboard import SummaryWriter
 
-from aligndit.rl.experiment_data import PAIR_SHA256, REWARDS, read_splits, relative_advantages, seed_for, stratified_sample
+from aligndit.rl.experiment_data import (
+    PAIR_SHA256, REWARDS, formal_dev_pairs, formal_training_batches,
+    read_splits, relative_advantages, seed_for, stratified_sample,
+)
 
 
 def atomic_json(path, obj):
@@ -58,7 +62,10 @@ def generate(source, scorer, pair, count, seeds, nfe, keep_endpoints, wav_dir=No
         rows.append({"candidate": i, "seed": seed, "silent": silent, "reward": reward, "wer": counts})
         if keep_endpoints:
             endpoints.append(endpoint.detach().cpu())
-    return condition, endpoints, {"target_key": pair["target_key"], "reference_key": pair["reference_key"], "candidates": rows}
+    group = {"target_key": pair["target_key"], "reference_key": pair["reference_key"], "candidates": rows}
+    if "protocol" in pair:
+        group["protocol"] = pair["protocol"]
+    return condition, endpoints, group
 
 
 def matrix(groups):
@@ -98,25 +105,43 @@ def pilot(args, source, scorer, pairs, writer):
     return summary
 
 
-def evaluate_dev(args, source, scorer, dev, step, writer, ema):
+def dev_metrics(records):
+    values = torch.tensor(matrix(records), dtype=torch.float64).mean((0, 1))
+    stats = {key: values[j].item() for j, key in enumerate(REWARDS)}
+    counts = [group["candidates"][0]["wer"] for group in records]
+    stats["corpus_wer_pct"] = 100 * sum(row["edits"] for row in counts) / sum(row["words"] for row in counts)
+    return stats
+
+
+def evaluate_dev(args, source, scorer, dev, step, writer, ema, *, sampling_seed=None):
     path = args.output / "dev" / f"step_{step:06d}.json"
+    sampling_seed = args.seed if sampling_seed is None else sampling_seed
     records = []
     online = source.model
     source.model = ema
     try:
         for pair in dev:
-            _, _, group = generate(source, scorer, pair, 1, (args.seed, "dev"), args.nfe, False)
+            _, _, group = generate(source, scorer, pair, 1, (sampling_seed, "dev"), args.nfe, False)
             records.append(group)
+            if len(records) % 64 == 0:
+                print(f"dev EMA step={step} conditions={len(records)}/{len(dev)}", flush=True)
     finally:
         source.model = online
-    values = torch.tensor(matrix(records), dtype=torch.float64).mean((0, 1))
-    stats = {key: values[j].item() for j, key in enumerate(REWARDS)}
-    counts = [group["candidates"][0]["wer"] for group in records]
-    stats["corpus_wer_pct"] = 100 * sum(row["edits"] for row in counts) / sum(row["words"] for row in counts)
-    atomic_json(path, {"rl_step": step, "policy": "ema", "reward_means": stats, "records": records})
-    for name, value in stats.items():
-        writer.add_scalar(f"dev/{name}", value, step)
-    print(f"dev EMA step={step}", stats, flush=True)
+    report = {"rl_step": step, "policy": "ema", "records": records}
+    if "protocol" in records[0]:
+        metrics = {protocol: dev_metrics([g for g in records if g["protocol"] == protocol])
+                   for protocol in ("s1", "s2")}
+        report.update(sampling_seed=sampling_seed, protocol_metrics=metrics)
+        scalars = {f"{protocol}/{name}": value for protocol, stats in metrics.items() for name, value in stats.items()}
+    else:
+        scalars = dev_metrics(records)
+        report["reward_means"] = scalars
+    atomic_json(path, report)
+    if writer is not None:
+        for name, value in scalars.items():
+            writer.add_scalar(f"dev/{name}", value, step)
+    print(f"dev EMA step={step}", scalars, flush=True)
+    return report
 
 
 @torch.no_grad()
@@ -128,7 +153,7 @@ def update_ema(ema, model, decay):
         avg.copy_(current)
 
 
-def save_checkpoint(output, model, ema, optimizer, step):
+def save_checkpoint(output, model, ema, optimizer, step, *, recovery_slot=None):
     folder = output / "checkpoints"
     folder.mkdir(exist_ok=True)
     step_total = 150000 + step
@@ -136,7 +161,8 @@ def save_checkpoint(output, model, ema, optimizer, step):
     ema_state.update(initted=torch.tensor(True), step=torch.tensor(step))
     state = {"ema_model_state_dict": ema_state, "model_state_dict": model.state_dict(),
              "optimizer_state_dict": optimizer.state_dict(), "scheduler_state_dict": {}, "update": step_total}
-    file = folder / f"model_{step_total}.pt"
+    name = f"model_{step_total}.pt" if recovery_slot is None else f"recovery_{recovery_slot}.pt"
+    file = folder / name
     tmp = file.with_suffix(".pt.tmp")
     torch.save(state, tmp)
     os.replace(tmp, file)
@@ -166,12 +192,26 @@ def train(args, source, scorer, pairs, dev):
     params = [param for param in source.model.parameters() if param.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.0)
     start = restore(args.output, source.model, ema, optimizer)
+    # The frozen reference is cloned before restoring the online and EMA states:
+    # step-zero dev scores always represent the original 150k model.
+    def evaluate_saved(step, writer):
+        if args.formal and not (args.output / "dev/step_000000.json").exists():
+            evaluate_dev(args, source, scorer, dev, 0, writer, reference)
+        if not (args.output / "dev" / f"step_{step:06d}.json").exists():
+            evaluate_dev(args, source, scorer, dev, step, writer, ema)
+
+    steps = range(start + 1, args.steps + 1)
+    if args.formal:
+        all_batches = formal_training_batches(pairs, args.batch_conditions, args.same_conditions, args.seed)
+        batches = itertools.islice(all_batches, start, args.steps)
+    else:
+        batches = (random.Random(seed_for(args.seed, "batch", step)).sample(pairs, args.batch_conditions)
+                   for step in steps)
     with SummaryWriter(str(args.output / "events"), purge_step=start+1 if start else None) as writer:
-        if args.eval_every and not (args.output / "dev" / f"step_{start:06d}.json").exists():
-            evaluate_dev(args, source, scorer, dev, start, writer, ema)
-        for step in range(start+1, args.steps+1):
+        if args.eval_every and (not args.formal or (start and (start % args.eval_every == 0 or start == args.steps))):
+            evaluate_saved(start, writer)
+        for step, batch in zip(steps, batches):
             began = time.monotonic()
-            batch = random.Random(seed_for(args.seed, "batch", step)).sample(pairs, args.batch_conditions)
             groups, inputs = [], []
             for pair in batch:
                 condition, endpoints, group = generate(source, scorer, pair, args.group, (args.seed, "train", step),
@@ -218,8 +258,11 @@ def train(args, source, scorer, pairs, dev):
             print(f"step={step}/{args.steps} active={stats['active_groups']}/{len(batch)} grad={norm:.6g} loss={means} seconds={stats['step_seconds']:.1f}", flush=True)
             if step % args.save_every == 0 or step == 1 or step == args.steps:
                 save_checkpoint(args.output, source.model, ema, optimizer, step)
+            elif args.formal and step % args.recovery_every == 0:
+                slot = (step // args.recovery_every) % 2
+                save_checkpoint(args.output, source.model, ema, optimizer, step, recovery_slot=slot)
             if args.eval_every and (step % args.eval_every == 0 or step == args.steps):
-                evaluate_dev(args, source, scorer, dev, step, writer, ema)
+                evaluate_saved(step, writer)
 
 
 def main():
@@ -230,16 +273,19 @@ def main():
     p.add_argument("--policy-device", default="cuda:0")
     p.add_argument("--reward-device", default="cuda:1")
     p.add_argument("--seed", type=int, default=666)
-    p.add_argument("--pilot-conditions", type=int, default=128)
+    p.add_argument("--formal", action="store_true", help="Use a no-replacement training pass and paired S1/S2 dev")
+    p.add_argument("--same-conditions", type=int, help="Same-utterance conditions in each formal batch (default 2)")
+    p.add_argument("--pilot-conditions", type=int)
     p.add_argument("--pilot-group", type=int, default=8)
     p.add_argument("--batch-conditions", type=int, default=8)
     p.add_argument("--group", type=int, default=4)
     p.add_argument("--mc", type=int, default=2)
     p.add_argument("--nfe", type=int, default=32)
-    p.add_argument("--steps", type=int, default=200)
-    p.add_argument("--eval-every", type=int, default=50)
-    p.add_argument("--dev-conditions", type=int, default=16)
+    p.add_argument("--steps", type=int)
+    p.add_argument("--eval-every", type=int)
+    p.add_argument("--dev-conditions", type=int)
     p.add_argument("--save-every", type=int, default=50)
+    p.add_argument("--recovery-every", type=int, default=25, help="Formal rolling optimizer backup interval")
     p.add_argument("--lr", type=float, default=1e-6)
     p.add_argument("--beta", type=float, default=0.1)
     p.add_argument("--ema-decay", type=float, default=0.95)
@@ -247,9 +293,17 @@ def main():
     p.add_argument("--objective", choices=["signed", "best"], default="signed")
     p.add_argument("--weights", type=float, nargs=4, default=[1., 1., 1., 1.], metavar=REWARDS)
     args = p.parse_args()
+    if args.same_conditions is not None and not args.formal:
+        p.error("--same-conditions requires --formal")
+    for key, legacy, formal in (("steps", 200, 1000), ("eval_every", 50, 250), ("dev_conditions", 16, 256),
+                                ("pilot_conditions", 128, 0), ("same_conditions", 0, 2)):
+        if getattr(args, key) is None:
+            setattr(args, key, formal if args.formal else legacy)
+    if not 0 <= args.same_conditions <= args.batch_conditions:
+        p.error("--same-conditions must fit the condition batch")
     if min(args.steps, args.eval_every, args.pilot_conditions) < 0 or not (args.steps or args.pilot_conditions):
         p.error("Specify a nonempty pilot or training run")
-    if min(args.group, args.pilot_group) < 2 or min(args.mc, args.nfe, args.save_every, args.batch_conditions, args.dev_conditions) < 1:
+    if min(args.group, args.pilot_group) < 2 or min(args.mc, args.nfe, args.save_every, args.recovery_every, args.batch_conditions, args.dev_conditions) < 1:
         p.error("Invalid rollout or training sizes")
     if not 0 <= args.ema_decay < 1 or not (args.beta >= 0 and args.lr > 0):
         p.error("Invalid optimizer or reference configuration")
@@ -273,6 +327,8 @@ def run(args):
     path = args.output / "run_config.json"
     rl_dir = Path(__file__).resolve().parent
     source_files = ["train_awm.py", "awm_model.py", "experiment_data.py", "rewards.py", "reward_worker.py", "mouths.py"]
+    if args.formal:
+        source_files.append("../script/eval/infer_celebvdub_semantic_vae_s1.py")
     source_hashes = {name: hashlib.sha256((rl_dir / name).read_bytes()).hexdigest() for name in source_files}
     source_path = args.output / "source_hashes.json"
     if source_path.exists() and json.loads(source_path.read_text()) != source_hashes:
@@ -281,6 +337,11 @@ def run(args):
         prior = json.loads(path.read_text())
         prior.setdefault("normalization", "batch")
         prior.setdefault("objective", "signed")
+        prior.setdefault("formal", False)
+        prior.setdefault("same_conditions", 0)
+        prior.setdefault("recovery_every", 25)
+        if args.formal and args.steps >= prior["steps"]:
+            prior["steps"] = args.steps
         if prior != config:
             raise ValueError("Use a fresh output directory for a different experiment configuration")
     atomic_json(path, config)
@@ -296,7 +357,14 @@ def run(args):
             if summary["group_diagnostics"]["active_groups"] == 0:
                 raise RuntimeError("All pilot groups have zero reward variance")
         if args.steps:
-            dev_sample = stratified_sample(dev, args.dev_conditions, seed_for(args.seed, "eval-selection"))
+            if args.formal:
+                dev_sample = formal_dev_pairs(dev, args.dev_conditions, args.seed)
+                manifest = args.output / "dev_targets.json"
+                if manifest.exists() and json.loads(manifest.read_text()) != dev_sample:
+                    raise ValueError("Formal dev manifest differs from saved target/reference conditions")
+                atomic_json(manifest, dev_sample)
+            else:
+                dev_sample = stratified_sample(dev, args.dev_conditions, seed_for(args.seed, "eval-selection"))
             train(args, source, scorer, pairs, dev_sample)
     finally:
         scorer.close()

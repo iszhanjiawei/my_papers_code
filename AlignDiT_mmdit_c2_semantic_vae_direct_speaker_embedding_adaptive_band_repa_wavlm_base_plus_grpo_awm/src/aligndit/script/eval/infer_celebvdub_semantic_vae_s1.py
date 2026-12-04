@@ -214,6 +214,27 @@ def historical_setting1_text(text: str) -> str:
     return prompt_text + " " + text
 
 
+def setting1_inputs(row, cache_root, mean, std, device):
+    normalized, video = validate_record_arrays(row, cache_root, mean, std)
+    prompt = torch.from_numpy(normalized).unsqueeze(0).to(device)
+    target_video = torch.from_numpy(video).to(device)
+    full_video = torch.cat((torch.zeros_like(target_video), target_video), dim=0).unsqueeze(0)
+    return prompt, full_video, historical_setting1_text(str(row["text"]))
+
+
+def decode_target_segment(decoder, endpoint, start, frames, samples, mean, std):
+    """Decode only the scored target interval, excluding the prompt and any text tail."""
+    target = endpoint[:, start : start + frames].to(device=mean.device, dtype=torch.float32)
+    if target.shape != (1, frames, LATENT_DIM) or not torch.isfinite(target).all():
+        raise ValueError(f"Invalid generated target segment: {tuple(target.shape)}")
+    waveform = decoder((target * std + mean).transpose(1, 2))
+    if waveform.shape != (1, 1, frames * HOP_LENGTH) or not torch.isfinite(waveform).all():
+        raise ValueError(f"Invalid decoder output for {frames} frames: {tuple(waveform.shape)}")
+    if not 0 < samples <= frames * HOP_LENGTH:
+        raise ValueError(f"Invalid output length {samples} for {frames} frames")
+    return waveform[0, :, :samples].float().cpu().contiguous()
+
+
 def load_setting1_speaker_embeddings(
     config,
     records: list[dict[str, Any]],
@@ -328,11 +349,8 @@ def run(args: argparse.Namespace) -> None:
         for row, speaker_embedding in tqdm(
             zip(records, speaker_embeddings), total=len(records), desc=f"Semantic-VAE S1 {args.step}"
         ):
-            normalized, video = validate_record_arrays(row, cache_root, mean, std)
+            cond, total_video, text = setting1_inputs(row, cache_root, mean, std, device)
             frames = int(row["latent_frames"])
-            cond = torch.from_numpy(normalized).unsqueeze(0).to(device)
-            target_video = torch.from_numpy(video).to(device)
-            total_video = torch.cat((torch.zeros_like(target_video), target_video), dim=0).unsqueeze(0)
             speaker_kwargs = {}
             if speaker_embedding is not None:
                 speaker_kwargs["speaker_embedding"] = speaker_embedding.unsqueeze(0).to(
@@ -340,7 +358,7 @@ def run(args: argparse.Namespace) -> None:
                 )
             generated, _ = model.sample(
                 cond=cond,
-                text=[historical_setting1_text(str(row["text"]))],
+                text=[text],
                 duration=torch.tensor([2 * frames], device=device),
                 video=total_video,
                 lens=torch.tensor([frames], device=device),
@@ -352,20 +370,10 @@ def run(args: argparse.Namespace) -> None:
                 use_epss=True,
                 **speaker_kwargs,
             )
-            generated_normalized = generated[:, frames : 2 * frames].float()
-            if generated_normalized.shape != (1, frames, LATENT_DIM) or not torch.isfinite(generated_normalized).all():
-                raise RuntimeError(f"Invalid generated latent for {row['utterance_key']}")
             mean_tensor = torch.from_numpy(mean).to(device)
             std_tensor = torch.from_numpy(std).to(device)
-            generated_raw = generated_normalized * std_tensor + mean_tensor
-            waveform = decoder(generated_raw.transpose(1, 2)).squeeze(0).float().cpu()
-            padded_samples = int(row["padded_num_samples"])
             original_samples = int(row["original_num_samples"])
-            if waveform.shape != (1, padded_samples) or not torch.isfinite(waveform).all():
-                raise RuntimeError(
-                    f"Semantic-VAE decoder output mismatch for {row['utterance_key']}: {tuple(waveform.shape)}"
-                )
-            waveform = waveform[:, :original_samples]
+            waveform = decode_target_segment(decoder, generated, frames, frames, original_samples, mean_tensor, std_tensor)
             clip = str(row["utterance_key"]).removeprefix("celebvdub/")
             output_path = output_dir / f"{clip}.wav"
             atomic_save_waveform(output_path, waveform)
