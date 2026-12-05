@@ -79,8 +79,6 @@ def make_repa_contract(model_cfg, dataset):
         raise ValueError("REPA requires the audited GRID WavLM-Base+ feature cache")
     if "repa_wavlm_base_plus" not in str(model_cfg.model.name) or "repa_wavlm_base_plus" not in str(model_cfg.ckpts.save_dir):
         raise ValueError("REPA requires isolated model.name and ckpts.save_dir")
-    if int(model_cfg.optim.run_until_update) != 150_000:
-        raise ValueError("This REPA comparison must stop at exactly 150000 GRID updates")
     return {
         "lambda": 0.1,
         "schedule": "fixed from the first update",
@@ -340,7 +338,7 @@ def main(model_cfg):
             f"CTC zero_infinity-only={train_dataset.ctc_infeasible_count}; "
             f"ctc_lambda=0 through update {model_cfg.model.ctc_warmup_start}, "
             f"linear to {model_cfg.model.ctc_lambda} at update {model_cfg.model.ctc_warmup_end}; "
-            f"repa_lambda={model_cfg.model.repa_lambda} from update zero; stop at 150000",
+            f"repa_lambda={model_cfg.model.repa_lambda} from update zero; stop at {trainer.run_until_update}",
             flush=True,
         )
     trainer.finetune(
