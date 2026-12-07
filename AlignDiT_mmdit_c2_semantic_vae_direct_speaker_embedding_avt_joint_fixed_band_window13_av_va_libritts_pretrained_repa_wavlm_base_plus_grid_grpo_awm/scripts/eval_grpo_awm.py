@@ -130,6 +130,7 @@ if __name__ == "__main__":
                         default=data / "evaluations/avt_fixed13_libritts_repa_grid_100k_20261206")
     parser.add_argument("--setting", choices=["s1", "s2", "both"], default="both")
     parser.add_argument("--gpu", type=int, default=0, help="Physical GPU index")
-    parser.add_argument("--workers-per-gpu", type=int, default=1)
+    parser.add_argument("--workers-per-gpu", type=int, default=3,
+                        help="Number of independent evaluation shards on this GPU (default: 3)")
     parser.add_argument("--dry-run", action="store_true", help="Check checkpoint and baseline reports without using GPU")
     run(parser.parse_args())
