@@ -1,25 +1,3 @@
-## CelebV-Dub GRPO/AWM post-training
-
-The two runs start from the fixed-window REPA model's December 6 retraining run,
-at update 150000 (EMA). Each update draws four candidates for each of eight
-targets. The reward weights for text accuracy, AV sync, speaker similarity and
-emotion similarity are 2, 1, 1 and 1. The mixed run uses four same-utterance
-and four cross-utterance references per update. The cross run uses eight
-cross-utterance references with the same target order and candidate seeds.
-
-Launch from this directory on a two-GPU host. Each run performs 1000 updates,
-evaluates EMA on the paired development set every 250 updates, and scores its
-selected checkpoint on the S1 and S2 test sets. Use the same run directory
-to resume a saved checkpoint.
-
-```bash
-run_dir=runs/grpo_awm/celebvdub_150k_text2_20261208
-mkdir -p "$run_dir"
-bash scripts/start_celeb_repa_tensorboard.sh
-setsid env PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True bash scripts/run_formal_awm.sh "$run_dir" mixed 0 1 </dev/null >>"$run_dir/mixed.log" 2>&1 &
-setsid env PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True bash scripts/run_formal_awm.sh "$run_dir" cross 1 0 </dev/null >>"$run_dir/cross.log" 2>&1 &
-```
-
 # Current experiment: 13-frame Gaussian soft core
 
 This independent copy of `AlignDiT_mmdit_c2_semantic_vae_direct_speaker_embedding_avt_joint_fixed_band_av_va`

@@ -164,12 +164,12 @@ def run(args):
     torch.backends.cudnn.allow_tf32 = True
     torch.backends.cudnn.benchmark = False
     torch.set_float32_matmul_precision("high")
-    model = build_model(args.config, args.checkpoint, args.step, device)
+    model = build_model(args.config, args.checkpoint, 150000, device)
     decoder, codec = load_semantic_vae_decoder(repo=args.semantic_vae_repo,
         checkpoint_root=args.semantic_vae_checkpoint, cache_spec=spec, device=device)
-    print(f"Strict {args.step} EMA + window13 fixed-band training contract + decoder load passed", flush=True)
+    print("Strict 150000 EMA + window13 fixed-band training contract + decoder load passed", flush=True)
     config = {"protocol": PROTOCOL, "task": "Setting2-GTText-Dubbing", "checkpoint": str(args.checkpoint),
-        "checkpoint_sha256": sha256_file(args.checkpoint), "checkpoint_update": args.step, "use_ema": True,
+        "checkpoint_sha256": sha256_file(args.checkpoint), "checkpoint_update": 150000, "use_ema": True,
         "config": str(args.config), "resolved_config": OmegaConf.to_container(cfg, resolve=True),
         "training_contract_sha256": sha256_file(args.checkpoint.parent / "speaker_training_contract.json"),
         "source_sha256": source_hashes(), "decoder": codec, "seed": args.seed,
@@ -238,7 +238,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=PROJECT / "src/aligndit/config/finetune_celebvdub_repa.yaml")
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--step", type=int, default=150000, help="Expected checkpoint update")
     parser.add_argument("--bundle", type=Path, default=root / "alignDiT_idea6/my_papers_code/Setting2-Dubbing-test")
     parser.add_argument("--reference-cache", type=Path, default=root / "alignDiT_idea6/Video-to-Speech-benchmark/cache/ours_svae_campplus_setting2_gttext_dubbing")
     parser.add_argument("--semantic-vae-repo", type=Path, default=root / "alignDiT_idea6/papers_codes/Semantic-VAE")
