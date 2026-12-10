@@ -9,6 +9,7 @@ import json
 import math
 import os
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import torch
@@ -37,6 +38,29 @@ def generate(source, scorer, pair, seeds, nfe, retain):
     return condition, endpoints, group
 
 
+def collect_rollouts(source, scorer, jobs, nfe, retain, parallel=None):
+    """Restore original batch order before advantages, gradient accumulation and dev reports."""
+    if parallel is None or len(jobs) < 2:
+        for pair, seeds in jobs:
+            yield generate(source, scorer, pair, seeds, nfe, retain)
+        return
+    remote = list(range(1, len(jobs), 2))
+    parallel.submit(source.model, [jobs[i] for i in remote], nfe=nfe, retain=retain)
+    results = [None] * len(jobs)
+    for i in range(0, len(jobs), 2):
+        pair, seeds = jobs[i]
+        cond, endpoints, group = generate(source, scorer, pair, seeds, nfe, retain)
+        results[i] = (cond if retain else None, endpoints, group)
+    for i, (endpoints, group) in zip(remote, parallel.collect(), strict=True):
+        pair, seeds = jobs[i]
+        if (group["target_key"] != pair["target_key"] or group["reference_key"] != pair["reference_key"]
+                or group["protocol"] != pair["protocol"] or [c["seed"] for c in group["candidates"]] != seeds
+                or len(endpoints) != (len(seeds) if retain else 0)):
+            raise ValueError("Auxiliary rollout does not match the requested condition and seeds")
+        results[i] = (source.condition(pair) if retain else None, endpoints, group)
+    yield from results
+
+
 def metrics(rows):
     edits = sum(c["edits"] for c in rows)
     words = sum(c["words"] for c in rows)
@@ -46,7 +70,7 @@ def metrics(rows):
 
 
 @torch.no_grad()
-def evaluate(args, source, scorer, model, dev, step, writer):
+def evaluate(args, source, scorer, model, dev, step, writer, parallel=None):
     path = args.output / "dev" / f"step_{step:06d}.json"
     if path.exists():
         report = json.loads(path.read_text())
@@ -54,11 +78,11 @@ def evaluate(args, source, scorer, model, dev, step, writer):
         online, source.model = source.model, model
         groups = []
         try:
-            for pair in dev:
-                _, _, group = generate(source, scorer, pair, [0], args.nfe, False)
-                groups.append(group)
-                if len(groups) % 64 == 0:
-                    print(f"dev step={step} conditions={len(groups)}/{len(dev)}", flush=True)
+            # Chunk long dev runs to bound buffering and report live progress.
+            for i in range(0, len(dev), 64):
+                jobs = [(pair, [0]) for pair in dev[i:i+64]]
+                groups.extend(group for _, _, group in collect_rollouts(source, scorer, jobs, args.nfe, False, parallel))
+                print(f"dev step={step} conditions={len(groups)}/{len(dev)}", flush=True)
         finally:
             source.model = online
         stats = {p: metrics([g["candidates"][0] for g in groups if g["protocol"] == p]) for p in ("s1", "s2")}
@@ -128,7 +152,7 @@ def restore(output, model, ema, optimizer):
     return step
 
 
-def train(args, source, scorer, pairs, dev):
+def train(args, source, scorer, pairs, dev, parallel=None):
     reference = copy.deepcopy(source.model).eval().requires_grad_(False)
     ema = copy.deepcopy(reference)
     params = [p for p in source.model.parameters() if p.requires_grad]
@@ -139,17 +163,17 @@ def train(args, source, scorer, pairs, dev):
     batches = itertools.islice(batches, start, args.steps)
     with SummaryWriter(str(args.output / "events"), purge_step=start+1 if start else None) as writer:
         def evaluate_saved(step):
-            evaluate(args, source, scorer, reference, dev, 0, writer)
-            evaluate(args, source, scorer, ema, dev, step, writer)
+            evaluate(args, source, scorer, reference, dev, 0, writer, parallel)
+            evaluate(args, source, scorer, ema, dev, step, writer, parallel)
 
         if args.eval_every and start and (start % args.eval_every == 0 or start == args.steps):
             evaluate_saved(start)
         for step, batch in enumerate(batches, start + 1):
             began = time.monotonic()
             groups, inputs = [], []
-            for pair in batch:
-                seeds = [seed_for(args.seed, "train", step, pair["target_key"], g) for g in range(args.group)]
-                condition, endpoints, group = generate(source, scorer, pair, seeds, args.nfe, True)
+            jobs = [(pair, [seed_for(args.seed, "train", step, pair["target_key"], g) for g in range(args.group)])
+                    for pair in batch]
+            for condition, endpoints, group in collect_rollouts(source, scorer, jobs, args.nfe, True, parallel):
                 groups.append(group)
                 inputs.append((condition, endpoints))
             rollout_seconds = time.monotonic() - began
@@ -208,6 +232,8 @@ def main():
     p.add_argument("--checkpoint", type=Path)
     p.add_argument("--policy-device", default="cuda:0")
     p.add_argument("--reward-device", default="cuda:1")
+    p.add_argument("--rollout-policy-device", help="Extra GPU for a synchronized policy replica")
+    p.add_argument("--rollout-reward-device", help="GPU for the extra frozen Whisper worker")
     for flag, default in (("steps", 1000), ("batch-conditions", 8), ("same-conditions", 4), ("group", 4),
                           ("mc", 2), ("nfe", 32), ("dev-conditions", 256), ("eval-every", 250),
                           ("save-every", 250), ("recovery-every", 25), ("seed", 666)):
@@ -216,6 +242,10 @@ def main():
     p.add_argument("--beta", type=float, default=0.1)
     p.add_argument("--ema-decay", type=float, default=0.95)
     args = p.parse_args()
+    if bool(args.rollout_policy_device) != bool(args.rollout_reward_device):
+        p.error("Supply both auxiliary rollout devices")
+    if args.rollout_policy_device and torch.device(args.policy_device) == torch.device(args.rollout_policy_device):
+        p.error("The policy replicas must use separate GPUs")
     if (min(args.steps, args.batch_conditions, args.mc, args.nfe, args.save_every, args.recovery_every,
             args.dev_conditions) < 1 or args.group < 2 or args.eval_every < 0
             or not 0 <= args.same_conditions <= args.batch_conditions or not 0 <= args.ema_decay < 1
@@ -232,7 +262,10 @@ def main():
 
 def run(args):
     pairs, dev = read_splits(args.data_root)
-    config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
+    # Execution topology can change at a checkpoint. Every training hyperparameter stays pinned.
+    topology = {k: getattr(args, k) for k in ("policy_device", "reward_device", "rollout_policy_device", "rollout_reward_device")}
+    config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()
+              if k not in ("rollout_policy_device", "rollout_reward_device")}
     config.update(pair_sha256=PAIR_SHA256, rl_train=len(pairs), rl_dev=len(dev),
                   base_update=BASE_UPDATE, base_sha256=CHECKPOINT_SHA256, s2_conditioning=S2_TEXT_CONDITIONING,
                   reward="-E+0.25*exp(-mean_slot_nll)", advantage_std_floor=0.5, mask_all_perfect=True)
@@ -247,16 +280,27 @@ def run(args):
     inputs = [*sorted(rl_dir.glob("*.py")), rl_dir.parent / "config/finetune_grid.yaml",
               rl_dir.parent / "model/cfm_vt.py", rl_dir.parent / "model/backbone/dit_vt_mm.py",
               rl_dir.parent / "script/eval/grid_eval_inputs.py", rl_dir.parent / "script/eval/grid_s1_common.py"]
+    inputs.extend(sorted((rl_dir.parent / "rl_parallel").glob("*.py")))
     hashes = {str(path.relative_to(rl_dir.parent)): hashlib.sha256(path.read_bytes()).hexdigest()
               for path in inputs}
     stamp = args.output / "source_hashes.json"
-    if stamp.exists() and json.loads(stamp.read_text()) != hashes:
-        raise ValueError("Training or reward code differs from the saved run")
+    if stamp.exists():
+        prior_hashes = json.loads(stamp.read_text())
+        if prior_hashes != hashes:
+            # Permit exactly the audited serial -> parallel implementation upgrade at a recovery point.
+            approved = json.loads((rl_dir.parent / "rl_parallel/source_transition.json").read_text())
+            if (not args.rollout_policy_device or prior_hashes != approved["serial"] or hashes != approved["parallel"]
+                    or not (args.output / "latest.json").is_file()):
+                raise ValueError("Training or reward code differs from the saved run")
+            atomic_json(args.output / "source_transition.json", {
+                **approved, "recovery": json.loads((args.output / "latest.json").read_text()),
+                "topology": topology,
+            })
     atomic_json(stamp, hashes)
     atomic_json(config_path, config)
     dev = formal_dev_pairs(dev, args.dev_conditions, args.seed)
     atomic_json(args.output / "dev_targets.json", dev)
-    print(json.dumps(config), flush=True)
+    print(json.dumps({**config, **topology}), flush=True)
     torch.manual_seed(args.seed)
     torch.set_float32_matmul_precision("high")
     source = build_source(args.data_root, torch.device(args.policy_device), args.checkpoint)
@@ -270,7 +314,13 @@ def run(args):
     os.replace(tmp, output)
     scorer = RewardScorer(args.data_root, args.output / "reward_cache", torch.device(args.reward_device))
     try:
-        train(args, source, scorer, pairs, dev)
+        worker = nullcontext(None)
+        if args.rollout_policy_device is not None:
+            from aligndit.rl_parallel.worker import ParallelRollout
+            worker = ParallelRollout(args, source.model, args.rollout_policy_device, args.rollout_reward_device)
+        with worker as parallel:
+            print(f"Rollout topology {topology}", flush=True)
+            train(args, source, scorer, pairs, dev, parallel)
     finally:
         scorer.close()
 

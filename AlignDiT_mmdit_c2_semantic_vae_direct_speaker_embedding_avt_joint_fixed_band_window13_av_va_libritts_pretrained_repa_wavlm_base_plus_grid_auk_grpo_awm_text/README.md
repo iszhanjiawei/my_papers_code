@@ -8,6 +8,8 @@
 
 `runs/grid_auk_text_awm/` 保存正式运行的配置、逐步候选与编辑数、TensorBoard 事件、原生 EMA 权重及恢复索引。每 25 步轮换保存恢复权重，每 250 步保存里程碑，并在固定的 256 条开发目标上分别测 S1/S2。首次里程碑会在同一清单和随机种子下评估初始 100k EMA，`best_dev.json` 按两种设置的平均语料 WER 选权重，平局保留较早的权重。官方验证集的 3,274 条不参与更新和选点。
 
+并行采样可在同一启动命令后附加 `--rollout-policy-device cuda:2 --rollout-reward-device cuda:3`。每步把在线模型及缓冲区同步到 GPU 2，按目标交错分给两条采样与评分路径，汇总后按原顺序在 GPU 0 更新一次。两种设置、全局批量和候选种子与单路相同。开发集使用对应的基线或 EMA 快照。并行版支持在既有串行版的完整恢复权重处接手，并在运行目录保存两版源码指纹和接手步数。
+
 ## Supervised GRID AuK parent
 
 The supervised experiment learns to dub target B from its own text and video and the voice of an independent reference A. The diffusion state covers B alone. Clean, normalized Semantic-VAE frames from A enter the audio stream as a prefix. The reference CAM++ embedding conditions the final six blocks. The target video and the fixed 13-frame AV/VA prior start at B's first frame. Flow, CTC and WavLM-Base+ REPA supervise B. Sampling returns B directly.
