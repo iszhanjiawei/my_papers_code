@@ -1,0 +1,39 @@
+% !TeX root = manuscript.tex
+% Method assembled from author-provided revisions and audited training code.
+% Latest training provenance: window13 AV/VA LibriTTS-pretrained snapshot.
+% IMPORTANT: the active Semantic-VAE encodes waveforms, not mel spectrograms.
+% Some inherited names (mel_dim, mel_spec_module, num_mels) refer to latents.
+% Notation: t = flow time; tau = physical frame time; B = temporal logit bias.
+\section{Proposed Method}
+\label{sec:method}
+
+Given a target video, a target script, and a reference recording with its transcript, our framework generates speech with the requested content, visual timing, and speaker characteristics. We first introduce conditional flow matching and the frozen acoustic codec as preliminaries. We then describe the three-stream generator and its audio--visual temporal prior, followed by a three-stage training curriculum that progressively introduces linguistic and visual conditioning. Throughout this section, $t$ denotes generative flow time, whereas $\tau$ denotes physical time within an utterance.
+
+\subsection{Preliminaries}
+\label{sec:preliminaries}
+\label{sec:flow_preliminaries}
+\label{subsec:audio_compression}
+\label{sec:audio_compression}
+
+\input{methods/flow_matching_preliminaries}
+
+\input{methods/audio_compression_revised}
+
+\input{methods/mmdit_backbone_concise}
+
+\input{methods/gaussian_windowed_attention}
+
+\input{methods/progressive_training}
+
+% Implementation evidence (all paths below relative to the selected snapshot):
+% src/aligndit/model/cfm_vt.py: train path 302--400; CFG and ODE 159--247.
+% src/aligndit/model/backbone/dit_vt_mm.py: embeddings 50--115;
+% AVT attention 379--475; speaker 705--723; stack and CTC 993--1092.
+% src/aligndit/model/fixed_temporal_band.py: Gaussian bias 65--85.
+% src/aligndit/model/semantic_vae_dataset.py: statistics 198--224, scaling 388.
+% src/aligndit/script/eval/infer_celebvdub_semantic_vae_s1.py: target decode 350--363.
+% Active config: finetune_celebvdub_mm_c2_svae_speaker_avt_joint_fixed_band_window13_av_va.yaml.
+% Cache extraction contract: fixed posterior sample, base seed 666; log variance
+% clamped to [-12,12]; official Semantic-VAE semantic_vae_1000k frozen EMA.
+% Keep the ultimate experiment/checkpoint mapping in the Experiments section;
+% the architectural specification here describes the user-selected snapshot.

@@ -1,0 +1,30 @@
+% !TeX root = ../manuscript.tex
+% ALV-CL argument structure:
+% distinct constraints -> staged conditioning -> transfer -> ordering rationale.
+% Retain one conditioning equation and cite the existing backbone objective.
+% Stage II includes speaker conditioning; visual and CTC supervision are inactive.
+% The ordering rationale is a design motivation, not evidence of gradient
+% conflict, catastrophic forgetting, or superiority to other training orders.
+
+\subsection{Acoustic-to-Linguistic-to-Visual Curriculum Learning}
+\label{subsec:progressive_training}
+\label{sec:progressive_training}
+
+Linguistic and visual conditioning constrain speech generation in different ways: text specifies ordered content without frame-level timing, whereas lip motion provides temporal cues. Acoustic pretraining learns masked speech reconstruction without transcript conditioning. Direct dubbing adaptation therefore introduces linguistic control and audiovisual correspondence within the same optimization stage.
+
+To introduce these requirements progressively, we propose Acoustic-to-Linguistic-to-Visual Curriculum Learning (ALV-CL). Let $\mathbf z_{\mathrm{ctx}}$, $\mathbf y$, $\mathbf v$, and $\mathbf s$ denote retained acoustic latents, text tokens, lip-motion features, and the speaker embedding. The conditioning sets are
+\begin{equation}
+\begin{aligned}
+\mathbf c^{\mathrm A} &= (\mathbf z_{\mathrm{ctx}}),\\
+\mathbf c^{\mathrm{AL}} &= (\mathbf z_{\mathrm{ctx}},\mathbf y,\mathbf s),\\
+\mathbf c^{\mathrm{ALV}} &= (\mathbf z_{\mathrm{ctx}},\mathbf y,\mathbf v,\mathbf s).
+\end{aligned}
+\label{eq:alv_conditioning}
+\end{equation}
+where A, AL, and ALV denote the acoustic, acoustic--linguistic, and acoustic--linguistic--visual stages, respectively. All stages use the same frozen codec and generate speech in its latent space.
+
+Stage I uses a LibriSpeech-pretrained acoustic generator \citep{panayotov2015librispeech} that reconstructs masked speech from retained audio context. Stage II transfers its compatible acoustic parameters to the MM-DiT backbone and trains on paired text and speech from LibriTTS \citep{zen2019libritts}. Audio--text joint attention and the speaker-conditioning projection are optimized through masked flow matching, with visual input and CTC supervision disabled.
+
+Stage III inherits the learned acoustic, textual, and speaker-conditioning parameters from Stage II and activates visual interaction and Gaussian-windowed audiovisual attention. All generator pathways remain trainable and are jointly optimized on synchronized video, transcripts, and speech using the objective in~\eqref{eq:mmdit_training_objective}.
+
+The intermediate stage assigns initial transcript-conditioned learning to text--speech pairs, allowing audiovisual data to refine the resulting mapping under lip-motion constraints. Training requires no external phoneme durations, and the curriculum adds no inference modules or generation stages.

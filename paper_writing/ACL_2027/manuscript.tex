@@ -1,0 +1,35 @@
+% !TeX program = pdflatex
+\documentclass[11pt]{article}
+% Use "preprint" for the complete draft, or "review" for anonymous review.
+\usepackage[preprint]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx}
+\usepackage{xurl}
+\hyphenation{audio-visual multi-modal}
+
+\title{JointDub: Locality-Aware Multimodal Diffusion Transformer for Synchronized Video Dubbing}
+\author{Author information to be added}
+
+\begin{document}
+\maketitle
+\input{abstract}
+
+\noindent\textbf{Keywords:} Video dubbing, multimodal diffusion transformer, audiovisual synchronization, implicit alignment.
+
+\input{introduction}
+\input{related_work}
+\input{method}
+\input{experiments}
+\input{conclusion}
+% Acknowledgments appear in the complete draft and the camera-ready copy.
+\makeatletter
+\@ifpackagewith{acl}{review}{}{\input{acknowledgment}}
+\makeatother
+
+\bibliography{references}
+\end{document}
