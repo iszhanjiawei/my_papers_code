@@ -1,0 +1,25 @@
+# Online post-training on GRID AuK paired conditions.
+group_size: 16
+euler_steps: 16
+rank: 64
+learning_rate: 1.0e-5
+updates: 1024
+
+# Adaptation choices not specified in RL-Dubber. Four full groups share Eq. 10.
+conditions_per_update: 4
+rollout_microbatch: 4
+gradient_microbatch: 4
+# In order: WER reward, AVSync, SPKSIM.
+reward_weights: [1.0, 1.0, 1.0]
+reward_scale: 5.0
+normalization_eps: 1.0e-4
+nft_beta: 1.0
+kl_alpha: 0.1
+wer_threshold: 0.5
+avsync_threshold: 0.5
+# Copy the current LoRA to the old rollout policy after each optimizer update.
+old_decay: 0.0
+weight_decay: 0.0001
+max_grad_norm: 1.0
+seed: 666
+save_every: 16
