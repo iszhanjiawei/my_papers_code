@@ -37,7 +37,7 @@ def options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--recipe", type=Path, default=PROJECT / "src/aligndit/config/rl_dubber.yaml")
     parser.add_argument("--checkpoint", type=Path, help="Exact GRID AuK model_100000.pt with its original sidecar")
-    parser.add_argument("--output", type=Path, default=PROJECT / "runs/grid_auk_100k_rl_dubber_3r_4gpu")
+    parser.add_argument("--output", type=Path, default=PROJECT / "runs/grid_auk_100k_rl_dubber_4targets")
     parser.add_argument("--reward-cache", type=Path)
     parser.add_argument("--device", help="CUDA policy devices, comma-separated in local-rank order")
     parser.add_argument("--reward-device", help="CUDA reward devices, comma-separated in local-rank order")
@@ -214,7 +214,7 @@ def run(args, cfg, policy_devices, reward_devices, local_rank):
     torch.manual_seed(cfg.seed)
     torch.set_float32_matmul_precision("high")
     config = load_composed_config(GRID_CONFIG)
-    parent_project = PROJECT.with_name(PROJECT.name.removesuffix("_rl_dubber"))
+    parent_project = PROJECT.with_name(PROJECT.name.removesuffix("_rl_dubber_4targets"))
     checkpoint = args.checkpoint or (parent_project / config.ckpts.save_dir / "model_100000.pt")
     if primary:
         print(f"Verifying GRID AuK 100k EMA at {checkpoint}", flush=True)
@@ -291,6 +291,9 @@ def run(args, cfg, policy_devices, reward_devices, local_rank):
             (audits / f"{step:05d}.json").write_text(json.dumps(record, allow_nan=False) + "\n")
             if step == start + 1 or step % cfg.save_every == 0 or step == cfg.updates:
                 save_checkpoint(last, model, optimizer, cfg, step, contract)
+            if step == 512:
+                # At four conditions per update this matches the baseline's 1,024-step rollout budget.
+                save_checkpoint(args.output / "step_00512.pt", model, optimizer, cfg, step, contract)
             print(json.dumps(dict(step=step, **metrics), allow_nan=False), flush=True)
     finally:
         if writer is not None:
