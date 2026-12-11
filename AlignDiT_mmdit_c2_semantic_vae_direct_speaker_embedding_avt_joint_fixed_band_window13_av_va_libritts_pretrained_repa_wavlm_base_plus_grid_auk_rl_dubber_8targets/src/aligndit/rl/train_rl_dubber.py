@@ -37,7 +37,7 @@ def options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--recipe", type=Path, default=PROJECT / "src/aligndit/config/rl_dubber.yaml")
     parser.add_argument("--checkpoint", type=Path, help="Exact GRID AuK model_100000.pt with its original sidecar")
-    parser.add_argument("--output", type=Path, default=PROJECT / "runs/grid_auk_100k_rl_dubber_4targets")
+    parser.add_argument("--output", type=Path, default=PROJECT / "runs/grid_auk_100k_rl_dubber_8targets")
     parser.add_argument("--reward-cache", type=Path)
     parser.add_argument("--device", help="CUDA policy devices, comma-separated in local-rank order")
     parser.add_argument("--reward-device", help="CUDA reward devices, comma-separated in local-rank order")
@@ -214,7 +214,7 @@ def run(args, cfg, policy_devices, reward_devices, local_rank):
     torch.manual_seed(cfg.seed)
     torch.set_float32_matmul_precision("high")
     config = load_composed_config(GRID_CONFIG)
-    parent_project = PROJECT.with_name(PROJECT.name.removesuffix("_rl_dubber_4targets"))
+    parent_project = PROJECT.with_name(PROJECT.name.removesuffix("_rl_dubber_8targets"))
     checkpoint = args.checkpoint or (parent_project / config.ckpts.save_dir / "model_100000.pt")
     if primary:
         print(f"Verifying GRID AuK 100k EMA at {checkpoint}", flush=True)
@@ -235,7 +235,7 @@ def run(args, cfg, policy_devices, reward_devices, local_rank):
     mean, std, _ = load_normalization(Path(config.datasets.normalization_path))
     optimizer = torch.optim.AdamW(params, lr=cfg.learning_rate, weight_decay=cfg.weight_decay)
     recipe = OmegaConf.to_container(cfg, resolve=True)
-    contract = {"sft_sha256": SFT_SHA256, "sft_step": SFT_STEP, "pairs_sha256": sha256_file(config.datasets.pair_manifest),
+    contract = {"policy_world_size": world, "sft_sha256": SFT_SHA256, "sft_step": SFT_STEP, "pairs_sha256": sha256_file(config.datasets.pair_manifest),
                 "recipe": {k: v for k, v in recipe.items() if k not in ("save_every", "updates")}}
     last = args.output / "last.pt"
     start = 0
@@ -291,9 +291,9 @@ def run(args, cfg, policy_devices, reward_devices, local_rank):
             (audits / f"{step:05d}.json").write_text(json.dumps(record, allow_nan=False) + "\n")
             if step == start + 1 or step % cfg.save_every == 0 or step == cfg.updates:
                 save_checkpoint(last, model, optimizer, cfg, step, contract)
-            if step == 512:
-                # At four conditions per update this matches the baseline's 1,024-step rollout budget.
-                save_checkpoint(args.output / "step_00512.pt", model, optimizer, cfg, step, contract)
+            if step in (256, 512):
+                # Match the final candidate budgets of the two- and four-target comparisons.
+                save_checkpoint(args.output / f"step_{step:05d}.pt", model, optimizer, cfg, step, contract)
             print(json.dumps(dict(step=step, **metrics), allow_nan=False), flush=True)
     finally:
         if writer is not None:
@@ -318,10 +318,7 @@ def launch(args, cfg):
     if cfg.conditions_per_update % world:
         raise ValueError("conditions_per_update must divide evenly across policy ranks")
     policy_devices = device_list(args.device, [f"cuda:{i}" for i in range(local_world)], local_world)
-    reward_defaults = ["cuda:3"] if local_world == 1 else [f"cuda:{local_world + i}" for i in range(local_world)]
-    reward_devices = device_list(args.reward_device, reward_defaults, local_world)
-    if local_world > 1 and set(policy_devices) & set(reward_devices):
-        raise ValueError("Assign a separate reward GPU to each policy rank")
+    reward_devices = device_list(args.reward_device, list(map(str, policy_devices)), local_world)
     torch.cuda.set_device(policy_devices[local_rank])
     with ExitStack() as stack:
         if rank == 0:
