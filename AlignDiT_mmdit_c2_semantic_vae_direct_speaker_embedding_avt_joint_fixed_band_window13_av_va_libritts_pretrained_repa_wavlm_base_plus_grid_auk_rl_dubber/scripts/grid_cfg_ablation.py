@@ -1,6 +1,6 @@
 """Isolated, deterministic 132-clip GRID S1 CFG/condition diagnostic at REPA 100k.
 
-This entry reuses the experiment's sampler, strict EMA loader, decoder and four
+This entry reuses the experiment's sampler, strict EMA loader, decoder and three
 metric implementations. It never edits training or formal evaluation outputs.
 Prepare once, infer each variant, evaluate each variant/task, then merge.
 """
@@ -21,7 +21,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / "src"))
 
 from aligndit.script.eval.grid_s1_common import (
-    PROTOCOL, ensure_contract, identity, load_rows, metric_summary,
+    GRID_METRICS as TASKS, PROTOCOL, ensure_contract, identity, load_rows, metric_summary,
     normalize_text, output_record, publish, read, sha,
 )
 from aligndit.script.eval.grid_eval_inputs import artifact_path, validate_receipt, word_edit_counts
@@ -31,7 +31,6 @@ STUDY = "grid_s1_auk100k_cfg_ablation132_v1"
 SALT = "cfgablation20261116:"
 HISTORICAL_CHECKPOINT_SHA = "624b8f370a8e48060c382534d71dcc5a35065bcb10f516a2765ba4b6fe221984"
 EXPERIMENT = "AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_GRID_ctc003_warmup10k30k_auk"
-TASKS = ("sim", "wer", "emosim", "avsync")
 VARIANTS = {
     "cfg_t5_v2": {"cfg_text": 5, "cfg_video": 2, "ignore_modality": None},
     "cfg_t3_v2": {"cfg_text": 3, "cfg_video": 2, "ignore_modality": None},
@@ -235,8 +234,8 @@ def prepare(a):
         if old_protocol["protocol"] != PROTOCOL or old_protocol["generation"] != expected_generation:
             raise RuntimeError("Historical baseline has different S1 generation settings")
         old_assets = read(p["historical"] / "metric_assets.json")
-        if {item["path"]: item["sha256"] for item in old_assets["assets"]} != {
-                item["path"]: item["sha256"] for item in metric_assets["assets"]}:
+        historical_hashes = {item["path"]: item["sha256"] for item in old_assets["assets"]}
+        if any(historical_hashes.get(item["path"]) != item["sha256"] for item in metric_assets["assets"]):
             raise RuntimeError("Metric models differ from the historical REPA 100k evaluation")
         contract = {"study": STUDY, "protocol": PROTOCOL, "diagnostic_subset_only": True,
                     "count": 132, "full_validation_count": 3274, "selection_sha256": sha(a.output_dir / "selection.json"),
@@ -433,13 +432,12 @@ def metrics(a):
         if a.task == "sim":
             from f5_tts.eval.utils_eval import run_sim
             values = run_sim((0, tests, str(ma.wavlm_ckpt), str(ma.wavlm_base_ckpt)))
-        elif a.task == "emosim":
-            from aligndit.script.eval.utils import run_emosim
-            values = run_emosim((0, tests, str(ma.emo_ckpt)))
         elif a.task == "wer":
             values = eval_grid_s1.run_wer(ma, rows, tests)
-        else:
+        elif a.task == "avsync":
             values = eval_grid_s1.run_avsync(ma, rows, tests)
+        else:
+            raise ValueError(f"Unknown GRID metric: {a.task}")
         if len(values) != len(rows):
             raise RuntimeError("Incomplete metric results")
         results = []
@@ -525,6 +523,14 @@ def historical_comparison(root, contract, rows, baseline_metrics, baseline_resul
 def merge(a):
     contract, rows = load_contract(a.output_dir)
     with job_lock(a.output_dir / "merge.lock"):
+        previous = a.output_dir / "ablation_summary.json"
+        if previous.is_file():
+            stored = read(previous)
+            if "emosim" in stored["metrics"]["cfg_t5_v2"]:
+                if stored["ablation_contract_sha256"] != sha(a.output_dir / "ablation_contract.json"):
+                    raise RuntimeError("Archived ablation summary belongs to a different contract")
+                print("Retaining archived summary for independent verification", flush=True)
+                return
         summaries, all_results = {}, {}
         for name in VARIANTS:
             folder = a.output_dir / name

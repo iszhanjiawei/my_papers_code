@@ -1,4 +1,4 @@
-"""Persistent inference worker for the GRID ASR, AV, SV and emotion evaluators."""
+"""Persistent inference worker for the GRID ASR, AV synchronization and speaker evaluators."""
 from __future__ import annotations
 
 import argparse
@@ -63,7 +63,7 @@ def frame_cosine(reference, generated):
 
 
 class CorpusEvaluators:
-    def __init__(self, data_root, cache_root, cuda_index, include_emotion):
+    def __init__(self, data_root, cache_root, cuda_index):
         from faster_whisper import WhisperModel
         from f5_tts.eval.ecapa_tdnn import ECAPA_TDNN_SMALL
 
@@ -76,14 +76,8 @@ class CorpusEvaluators:
         self.device = torch.device("cuda", cuda_index)
         torch.cuda.set_device(self.device)
         self.asr = WhisperModel(str(data_root / "faster-whisper-large-v3"), device="cuda",
-                                device_index=cuda_index, compute_type="float16", local_files_only=True)
-        self.emo = None
-        if include_emotion:
-            from funasr import AutoModel
-
-            self.emo = AutoModel(model=str(data_root / "emotion2vec_base"),
-                                 disable_update=True, device=str(self.device), disable_pbar=True)
-            self.emo.model.eval().requires_grad_(False)
+                                device_index=cuda_index, compute_type="float16", local_files_only=True,
+                                cpu_threads=1, num_workers=1)
         self.spk = ECAPA_TDNN_SMALL(feat_dim=1024, feat_type="wavlm_large", config_path=None,
                                     wavlm_ckpt_path=str(pretrain / "wavlm_large_s3prl.pt"))
         state = torch.load(pretrain / "wavlm_large_finetune.pth", weights_only=True, map_location="cpu")["model"]
@@ -126,14 +120,6 @@ class CorpusEvaluators:
             wave = torchaudio.functional.resample(wave, sr, 16000)
         return self.spk(wave.to(self.device)).cpu()
 
-    def emotion(self, path):
-        result = self.emo.generate(str(path), output_dir=None, granularity="frame",
-                                   extract_embedding=True, disable_pbar=True)
-        frames = torch.as_tensor(result[0]["feats"], dtype=torch.float32)
-        if frames.ndim != 2 or frames.shape[-1] != 768:
-            raise ValueError(f"Invalid emotion2vec_base frame embeddings for {path}: {tuple(frames.shape)}")
-        return frames
-
     @torch.inference_mode()
     def score(self, request):
         target_key, ref_key = request["target_key"], request["reference_key"]
@@ -158,10 +144,6 @@ class CorpusEvaluators:
             raise ValueError(f"Invalid joint GRID features for {target_key}: {tuple(joint_gen.shape)}")
         r_sync = frame_cosine(joint_gt, joint_gen)
         values = {"wer": wer, "text": 1.0 - min(wer, 1.0), "sync": r_sync, "spk": r_spk}
-        if self.emo is not None:
-            emotion_gt = cached_feature(self.cache / "emotion2vec_base_frames" / target_file,
-                                        lambda: self.emotion(gt))
-            values["emo"] = frame_cosine(emotion_gt, self.emotion(gen))
         if not all(math.isfinite(v) for v in values.values()):
             raise ValueError(f"Nonfinite reward in {values}")
         return {"rewards": values, "wer_counts": counts}
@@ -171,9 +153,10 @@ def main():
     # Third-party libraries print both Python and native logs. Keep the JSON stream independent.
     output = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1)
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-    data, cache, device, include_emotion = sys.argv[1:]
+    data, cache, device = sys.argv[1:]
     torch.set_num_threads(1)
-    models = CorpusEvaluators(Path(data), Path(cache), int(device), bool(int(include_emotion)))
+    torch.set_num_interop_threads(1)
+    models = CorpusEvaluators(Path(data), Path(cache), int(device))
     for line in sys.stdin:
         try:
             result = models.score(json.loads(line))

@@ -39,6 +39,15 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def recorded_metrics(metrics):
+    core = ("sim", "wer", "avsync")
+    if set(metrics) == set(core):
+        return core
+    if set(metrics) == {*core, "emosim"}:
+        return (*core, "emosim")
+    raise ValueError(f"Unexpected metrics in GRID report: {sorted(metrics)}")
+
+
 def read(path):
     return json.loads(Path(path).read_text())
 
@@ -357,7 +366,8 @@ def verify(output, cache, reuse_checkpoint=None):
     edits = words = substitutions = deletions = insertions = changed = 0
     inference_sha = sha(output / "inference_summary.json")
     shard_counts = set()
-    for task in ("sim", "wer", "emosim", "avsync"):
+    tasks = recorded_metrics(report["metrics"])
+    for task in tasks:
         path = output / f"{task}_results.jsonl"
         results = read_lines(path)
         all_results[task] = results
@@ -441,7 +451,8 @@ def verify(output, cache, reuse_checkpoint=None):
     assets_path = output / "metric_assets.json"
     assets = read(assets_path)
     require(report["metric_assets"]["sha256"] == sha(assets_path), "Metric asset report changed")
-    require(len(assets["assets"]) == 11, "Expected eleven frozen metric asset files")
+    require(len(assets["assets"]) in ((11,) if "emosim" in tasks else (8, 11)),
+            "Unexpected number of frozen GRID metric assets")
     for asset in assets["assets"]:
         require(Path(asset["path"]).stat().st_size == asset["size_bytes"] and sha(asset["path"]) == asset["sha256"],
                 f"Metric asset changed: {asset['path']}")

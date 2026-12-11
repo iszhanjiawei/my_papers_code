@@ -10,6 +10,7 @@ import wave
 from pathlib import Path
 
 PROTOCOL = 'grid_val_setting1_same_clip_prompt_v1'
+GRID_METRICS = ('sim', 'wer', 'avsync')
 TEXT_CONDITIONING = ('target-only',)
 DIGITS = dict(zip('0123456789', 'zero one two three four five six seven eight nine'.split()))
 

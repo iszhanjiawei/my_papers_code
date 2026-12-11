@@ -21,7 +21,7 @@ import numpy as np
 
 from verify_grid_evaluation import (
     AVHUBERT_SHA, NORMALIZATION_SHA, VOCAB_SHA, file_stat, identity, normalize, publish,
-    read, read_lines, require, sha, verify_checkpoint, verify_decoder,
+    read, read_lines, recorded_metrics, require, sha, verify_checkpoint, verify_decoder,
     verify_fixed_architecture, verify_launch_sources, word_distance,
 )
 
@@ -30,7 +30,6 @@ SELECTION_SALT = "cfgablation20261116:"
 SELECTION_METHOD = "per-speaker smallest SHA256(salt + full_id), retain original val manifest order"
 CHECKPOINT_SHA = "624b8f370a8e48060c382534d71dcc5a35065bcb10f516a2765ba4b6fe221984"
 VAL_SHA = "c86309f5c5a0b9910608e74f54f82e71f0c30340b06b7c73dad6cb2a2b4a6230"
-TASKS = ("sim", "wer", "emosim", "avsync")
 STUDY = "grid_s1_auk100k_cfg_ablation132_v1"
 VARIANTS = {
     "cfg_t5_v2": {"cfg_text": 5, "cfg_video": 2, "ignore_modality": None},
@@ -137,10 +136,10 @@ def verify_cache(rows, cache):
     return hashes
 
 
-def verify_metric_results(variant_dir, rows, wav_hashes, cache_hashes, contract_sha, assets_sha):
+def verify_metric_results(variant_dir, rows, wav_hashes, cache_hashes, contract_sha, assets_sha, tasks):
     ids = [identity(row) for row in rows]
     summaries, all_results = {}, {}
-    for task in TASKS:
+    for task in tasks:
         records = read_lines(variant_dir / f"{task}_results.jsonl")
         require([record["id"] for record in records] == ids, f"{variant_dir.name}/{task}: missing/reordered IDs")
         for row, record in zip(rows, records):
@@ -209,15 +208,17 @@ def verify_assets(output, baseline):
     path = output / "metric_assets.json"
     assets = read(path)
     historical = read(baseline / "metric_assets.json")
-    require(assets["assets"] == historical["assets"] and assets["versions"] == historical["versions"],
+    historical_assets = {entry["path"]: entry for entry in historical["assets"]}
+    require(all(historical_assets.get(entry["path"]) == entry for entry in assets["assets"])
+            and all(historical["versions"].get(key) == version for key, version in assets["versions"].items()),
             "Metric assets/software differ from the original N100 baseline")
-    require(len(assets["assets"]) == 11, "Expected eleven pinned metric asset files")
+    require(len(assets["assets"]) in (8, 11), "Unexpected GRID metric asset inventory")
     for entry in assets["assets"]:
         require(Path(entry["path"]).stat().st_size == entry["size_bytes"]
                 and sha(entry["path"]) == entry["sha256"], f"Metric asset changed: {entry['path']}")
     for entry in assets["source_files"]:
         require(sha(entry["path"]) == entry["sha256"], f"Metric source changed: {entry['path']}")
-    return {"path": str(path), "sha256": sha(path), "asset_count": 11,
+    return {"path": str(path), "sha256": sha(path), "asset_count": len(assets["assets"]),
             "source_files_rehashed": len(assets["source_files"]),
             "same_metric_assets_and_versions_as_historical_baseline": True}
 
@@ -264,7 +265,7 @@ def historical_subset(baseline, rows, current_results, current_wav_hashes):
             and prior_verification["evaluation_summary_sha256"] == sha(baseline / "evaluation_summary.json"),
             "Historical N100 evaluation has no valid PASS report")
     all_results, summaries, source_hashes = {}, {}, {}
-    for task in TASKS:
+    for task in current_results:
         path = baseline / f"{task}_results.jsonl"
         complete = read_lines(path)
         require(len(complete) == len({record["id"] for record in complete}) == 3274,
@@ -291,7 +292,8 @@ def historical_subset(baseline, rows, current_results, current_wav_hashes):
         require(read(baseline / "receipts" / f"{key}.json")["sha256"] == digest,
                 f"Historical WAV changed: {key}")
         same_wavs += digest == current_wav_hashes[key]
-    differences = {task: independent_summary(current_results[task], task)[task] - summaries[task][task] for task in TASKS}
+    differences = {task: independent_summary(records, task)[task] - summaries[task][task]
+                   for task, records in current_results.items()}
     hypotheses_changed = sum(first["hypo"] != second["hypo"]
                              for first, second in zip(current_results["wer"], all_results["wer"]))
     return {"source": str(baseline), "count": 132, "historical_subset_metrics": summaries,
@@ -408,7 +410,8 @@ def pcm(path):
 def verify_historical_claims(claim, baseline, rows, current_folder, current_results, computed):
     require(claim["historical_root"] == str(baseline) and claim["subset_count"] == 132
             and claim["historical_subset_metrics"] == computed["historical_subset_metrics"]
-            and claim["current_subset_metrics"] == {task: independent_summary(current_results[task], task) for task in TASKS}
+            and claim["current_subset_metrics"] == {task: independent_summary(records, task)
+                                                    for task, records in current_results.items()}
             and claim["metric_deltas_current_minus_historical"] == computed["regenerated_minus_historical_subset"]
             and claim["waveform_file_identical_count"] == computed["wav_hash_matches"]
             and claim["ASR_normalized_identical_count"] == 132 - computed["normalized_asr_hypotheses_changed"],
@@ -481,6 +484,8 @@ def verify(output, cache=None):
     require(contract["metric_assets_sha256"] == assets["sha256"], "Metric asset report changed")
     print("Verified selection, input cache, sources, checkpoint and metric assets", flush=True)
     all_metrics, all_results, all_hashes = {}, {}, {}
+    summary = read(output / "ablation_summary.json")
+    tasks = recorded_metrics(summary["metrics"]["cfg_t5_v2"])
     av_differences = {}
     decoder = None
     for name in VARIANTS:
@@ -488,7 +493,7 @@ def verify(output, cache=None):
         protocol = verify_variant_protocol(output, name, contract, selection)
         hashes = verify_waves(folder, rows, protocol)
         verify_condition_receipts(folder, rows, contract, name, cache_hashes)
-        metrics, records = verify_metric_results(folder, rows, hashes, cache_hashes, contract_sha, assets["sha256"])
+        metrics, records = verify_metric_results(folder, rows, hashes, cache_hashes, contract_sha, assets["sha256"], tasks)
         av_differences[name] = verify_joint_features(folder, rows, records["avsync"], hashes, cache_hashes)
         if decoder is None:
             decoder = verify_decoder(folder, cache, 1)
@@ -496,8 +501,7 @@ def verify(output, cache=None):
             require(read(folder / "decoder_shard0.json") == read(output / "cfg_t5_v2/decoder_shard0.json"),
                     f"Decoder differs for {name}")
         all_metrics[name], all_results[name], all_hashes[name] = metrics, records, hashes
-        print(f"Verified {name}: 132 WAVs, four metrics, 264 joint features; WER={metrics['wer']['wer']:.9f}", flush=True)
-    summary = read(output / "ablation_summary.json")
+        print(f"Verified {name}: 132 WAVs, {len(metrics)} metrics, 264 joint features; WER={metrics['wer']['wer']:.9f}", flush=True)
     require(summary["study"] == STUDY and summary["complete_subset"] is True
             and summary["full_validation_complete"] is False and summary["diagnostic_subset_only"] is True
             and summary["selected_count"] == 132 and summary["full_validation_count"] == 3274

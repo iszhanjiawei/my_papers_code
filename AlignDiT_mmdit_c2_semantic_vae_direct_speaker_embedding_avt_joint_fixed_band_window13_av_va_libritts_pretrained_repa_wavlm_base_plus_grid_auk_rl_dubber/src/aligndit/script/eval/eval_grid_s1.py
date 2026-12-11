@@ -7,30 +7,43 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from aligndit.script.eval.grid_s1_common import (
-    PROTOCOL, TEXT_CONDITIONING, identity, metric_summary, normalize_text, output_record, publish, read, sha,
+    GRID_METRICS, PROTOCOL, TEXT_CONDITIONING, identity, metric_summary, normalize_text, output_record, publish, read, sha,
     validate_text_conditioning, verify_outputs,
 )
 from aligndit.script.eval.grid_eval_inputs import word_edit_counts
+
+
+def historical_report(root):
+    path = root / 'evaluation_summary.json'
+    if path.is_file():
+        report = read(path)
+        if 'emosim' in report['metrics']:
+            return report
+    return None
 
 
 def audit_assets(a):
     """Record local model binaries and source hashes without loading GPU models."""
     import importlib.metadata
     import subprocess
+    archived = historical_report(a.output_dir)
+    if archived:
+        if sha(a.output_dir/'metric_assets.json') != archived['metric_assets']['sha256']:
+            raise RuntimeError('Archived GRID metric asset manifest changed')
+        return
     files = [a.wavlm_ckpt, a.wavlm_base_ckpt, a.avhubert_checkpoint,
              a.asr_ckpt/'model.bin', a.asr_ckpt/'config.json', a.asr_ckpt/'tokenizer.json',
-             a.asr_ckpt/'vocabulary.json', a.asr_ckpt/'preprocessor_config.json',
-             a.emo_ckpt/'model.pt', a.emo_ckpt/'config.yaml', a.emo_ckpt/'configuration.json']
+             a.asr_ckpt/'vocabulary.json', a.asr_ckpt/'preprocessor_config.json']
     project = Path(__file__).parents[4]
     sources = [Path(__file__), Path(__file__).with_name('grid_s1_common.py'),
-               project/'src/f5_tts/eval/utils_eval.py', Path(__file__).with_name('utils.py'),
+               project/'src/f5_tts/eval/utils_eval.py',
                project/'src/aligndit/script/misc/extract_avhubert.py']
     if a.setting == 's2':
         sources += [Path(__file__).with_name(name) for name in (
             'grid_s2_common.py', 'infer_grid_s2.py', 'run_grid_s1.py', 'grid_eval_inputs.py')]
     assets = [{'path': str(path), 'size_bytes': path.stat().st_size, 'sha256': sha(path)} for path in files]
     versions = {}
-    for package in ('torch', 'torchaudio', 'numpy', 'faster-whisper', 'ctranslate2', 'funasr', 'jiwer'):
+    for package in ('torch', 'torchaudio', 'numpy', 'faster-whisper', 'ctranslate2', 'jiwer'):
         versions[package] = importlib.metadata.version(package)
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=project, text=True).strip()
     publish(a.output_dir/'metric_assets.json', {'assets': assets, 'code_revision': revision, 'versions': versions,
@@ -210,10 +223,11 @@ def protocol(a):
 
 
 def merge(a, rows):
+    archived = historical_report(a.output_dir)
     report = {'protocol': protocol(a), 'count': len(rows), 'complete': a.limit is None,
               'partial_smoke_test': a.limit is not None, 'checkpoint': read(a.output_dir/'protocol.json')['checkpoint'],
               'metrics': {}, 'wer_normalization': 'NFKC, casefold, Unicode punctuation to spaces, whitespace collapse, isolated digits 0..9 to English words; preserve all GRID letter words',
-              'references': {'sim': 'same-clip canonical GT audio', 'emosim': 'emotion2vec classifier-score cosine vs canonical GT',
+              'references': {'sim': 'same-clip canonical GT audio',
                              'avsync': 'mean frame cosine of joint AV-HuBERT features: same mouth video + generated vs canonical GT audio'}}
     if a.setting == 's2':
         report['text_source'] = 'supplied_target_GT_dialogue; no VSR'
@@ -226,7 +240,7 @@ def merge(a, rows):
     if (a.output_dir/'metric_assets.json').exists():
         report['metric_assets'] = {'path': str(a.output_dir/'metric_assets.json'), 'sha256': sha(a.output_dir/'metric_assets.json')}
     expected = [identity(r) for r in rows]
-    for task in ('sim', 'wer', 'emosim', 'avsync'):
+    for task in GRID_METRICS:
         gathered = []
         for shard in range(a.nshard):
             summary = read(a.output_dir / f'{task}_shard{shard}_summary.json')
@@ -245,13 +259,24 @@ def merge(a, rows):
         if len(gathered) != len(rows) or set(by_id) != set(expected):
             raise RuntimeError('Incomplete full metric coverage')
         gathered = [by_id[key] for key in expected]
-        (a.output_dir / f'{task}_results.jsonl').write_text(''.join(json.dumps(r, ensure_ascii=False, allow_nan=False)+'\n' for r in gathered))
+        path = a.output_dir / f'{task}_results.jsonl'
+        if archived:
+            if [json.loads(line) for line in path.read_text().splitlines()] != gathered:
+                raise RuntimeError(f'Archived GRID {task} results differ from the shards')
+        else:
+            path.write_text(''.join(json.dumps(r, ensure_ascii=False, allow_nan=False)+'\n' for r in gathered))
         summary = metric_summary(gathered, task)
         summary['display_value'] = f'{summary[task]:.5f}'
         if task == 'wer' and summary['reference_word_count'] != 6*len(rows):
             raise RuntimeError('Unexpected GRID corpus WER denominator')
         report['metrics'][task] = summary
-    publish(a.output_dir/'evaluation_summary.json', report)
+    if archived:
+        current = {**archived, 'metrics': {key: archived['metrics'][key] for key in GRID_METRICS},
+                   'references': {key: value for key, value in archived['references'].items() if key != 'emosim'}}
+        if current != report:
+            raise RuntimeError('Historical GRID report differs from the recomputed metrics or generation protocol')
+    else:
+        publish(a.output_dir/'evaluation_summary.json', report)
     print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
 
 
@@ -301,11 +326,10 @@ def run(a):
         results = run_sim((0, tests, str(a.wavlm_ckpt), str(a.wavlm_base_ckpt)))
     elif a.task == 'wer':
         results = run_wer(a, rows, tests)
-    elif a.task == 'emosim':
-        from aligndit.script.eval.utils import run_emosim
-        results = run_emosim((0, tests, str(a.emo_ckpt)))
-    else:
+    elif a.task == 'avsync':
         results = run_avsync(a, rows, tests)
+    else:
+        raise ValueError(f'Unknown GRID metric: {a.task}')
     if a.task == 'sim' and pairs is not None:
         for row, result in zip(rows, results):
             pair = pairs[identity(row)]
@@ -323,14 +347,13 @@ def args():
     p.add_argument('--text-conditioning', choices=TEXT_CONDITIONING, default='target-only')
     p.add_argument('--output-dir', type=Path, required=True)
     p.add_argument('--cache-root', type=Path, default=data/'GRID_svae1000k_sample_seed666_fp32')
-    p.add_argument('--task', choices=['audit', 'verify', 'merge', 'sim', 'wer', 'emosim', 'avsync'], required=True)
+    p.add_argument('--task', choices=['audit', 'verify', 'merge', *GRID_METRICS], required=True)
     p.add_argument('--shard', type=int, default=0)
     p.add_argument('--nshard', '-n', type=int, default=1)
     p.add_argument('--limit', type=int)
     p.add_argument('--wavlm-ckpt', type=Path, default=pretrain/'wavlm_large_finetune.pth')
     p.add_argument('--wavlm-base-ckpt', type=Path, default=pretrain/'wavlm_large_s3prl.pt')
     p.add_argument('--asr-ckpt', type=Path, default=data/'faster-whisper-large-v3')
-    p.add_argument('--emo-ckpt', type=Path, default=data/'emotion2vec_plus_large')
     p.add_argument('--avhubert-checkpoint', type=Path, default=data/'large_vox_iter5.pt')
     p.add_argument('--fairseq-repo', type=Path, default=data/'av_hubert/fairseq/fairseq')
     p.add_argument('--avhubert-user-dir', type=Path, default=data/'av_hubert/avhubert/avhubert')

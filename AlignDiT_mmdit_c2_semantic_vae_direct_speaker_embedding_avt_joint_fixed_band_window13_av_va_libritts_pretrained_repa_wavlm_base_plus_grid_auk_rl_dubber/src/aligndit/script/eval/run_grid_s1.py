@@ -1,4 +1,4 @@
-"""Run resumable GRID inference and four metrics in detached GPU workers."""
+"""Run resumable GRID inference, speaker similarity, WER and AVSync."""
 import argparse
 import json
 import os
@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from aligndit.script.eval.grid_s1_common import (
-    TEXT_CONDITIONING, metric_summary, publish, read, sha, validate_text_conditioning,
+    GRID_METRICS, TEXT_CONDITIONING, metric_summary, publish, read, sha, validate_text_conditioning,
 )
 
 
@@ -90,7 +90,7 @@ def main():
     p.add_argument('--gpus', default='0,1')
     p.add_argument('--workers-per-gpu', type=int, default=4)
     p.add_argument('--limit', type=int)
-    p.add_argument('--start-stage', choices=['infer', 'sim', 'wer', 'emosim', 'avsync', 'merge'], default='infer')
+    p.add_argument('--start-stage', choices=['infer', *GRID_METRICS, 'merge'], default='infer')
     a = p.parse_args()
     if a.checkpoint is None:
         from aligndit.script.eval.infer_celebvdub_semantic_vae_s1 import load_composed_config
@@ -104,7 +104,7 @@ def main():
     if a.setting == 's2':
         from aligndit.script.eval.grid_s2_common import prepare_pairs
         prepare_pairs(data/'GRID_svae1000k_sample_seed666_fp32', a.output_dir)
-    stages = ['infer', 'audit', 'sim', 'wer', 'emosim', 'avsync', 'merge']
+    stages = ['infer', 'audit', *GRID_METRICS, 'merge']
     selected = stages[stages.index(a.start_stage):]
     try:
         for stage in selected:

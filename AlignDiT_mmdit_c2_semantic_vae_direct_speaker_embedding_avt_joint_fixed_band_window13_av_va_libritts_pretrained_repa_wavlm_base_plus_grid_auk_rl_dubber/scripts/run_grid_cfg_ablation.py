@@ -15,7 +15,7 @@ VARIANTS = (
     "cfg_t5_v2", "cfg_t3_v2", "cfg_t1_v2", "cfg_t5_v1",
     "cfg_t5_v0", "cfg_t0_v0", "drop_text_t0_v0", "drop_video_t0_v0",
 )
-STAGES = ("prepare", "infer", "sim", "wer", "emosim", "avsync", "merge", "verify")
+STAGES = ("prepare", "infer", "sim", "wer", "avsync", "merge", "verify")
 
 
 def main():

@@ -104,6 +104,10 @@ IDE forwarding-link verification; local HTTP and scalar recording are checked.
 
 ## Evaluation after training
 
+The GRID S1 and S2 evaluators report corpus WER, WavLM speaker similarity and
+AV-HuBERT AVSync. The CFG ablation uses the same three metrics. Historical
+four-metric reports retain their original scores and checkpoint records.
+
 The copied GRID S1/S2 entries keep the same full validation protocol. Their
 checkpoint defaults and output names are isolated from the no-REPA baseline.
 Once 150k has completed, `scripts/evaluate_grid_150k.py` evaluates S1 and both S2

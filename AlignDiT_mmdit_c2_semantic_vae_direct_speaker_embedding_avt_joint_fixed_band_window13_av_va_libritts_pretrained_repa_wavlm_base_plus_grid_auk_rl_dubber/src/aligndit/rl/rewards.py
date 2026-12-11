@@ -13,16 +13,15 @@ import torchaudio
 
 
 class RewardScorer:
-    """Keep the four frozen models in a persistent, isolated evaluation process."""
+    """Run Whisper, AV-HuBERT and the WavLM speaker encoder on one reward GPU."""
 
-    def __init__(self, data_root: Path, cache_root: Path, device: torch.device, *, include_emotion: bool = True):
+    def __init__(self, data_root: Path, cache_root: Path, device: torch.device):
         self.data_root = Path(data_root).resolve()
         self.cache_root = Path(cache_root).resolve()
         self.device = torch.device(device)
         if self.device.type != "cuda":
             raise ValueError("The AV-HuBERT and Whisper evaluators require a CUDA device")
         self.worker = None
-        self.include_emotion = include_emotion
         self.last_wer_counts = None
 
     def _start(self):
@@ -35,10 +34,12 @@ class RewardScorer:
         env = os.environ.copy()
         env["PYTHONPATH"] = os.pathsep.join([str(source), str(fairseq), env.get("PYTHONPATH", "")])
         env["PATH"] = os.pathsep.join([str(Path(python).parent), env.get("PATH", "")])
-        env.setdefault("OMP_NUM_THREADS", "1")
+        for variable in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+            env[variable] = "1"
+        env["TOKENIZERS_PARALLELISM"] = "false"
         self.worker = subprocess.Popen(
             [python, "-u", "-m", "aligndit.rl.reward_worker", str(self.data_root),
-             str(self.cache_root), str(index), str(int(self.include_emotion))],
+             str(self.cache_root), str(index)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env,
         )
 
@@ -51,7 +52,7 @@ class RewardScorer:
             self.worker = None
 
     def score(self, pair: dict, wave: torch.Tensor) -> dict[str, float]:
-        """Return uncapped wer for the risk mask and bounded text/sync/spk/(emo) rewards."""
+        """Return raw WER for the risk mask, plus the text, sync and spk rewards."""
         if wave.ndim != 1 or not wave.numel() or not torch.isfinite(wave).all():
             raise ValueError("Reward scoring expects a finite nonempty mono waveform at 16 kHz")
         target = pair["target_key"]
