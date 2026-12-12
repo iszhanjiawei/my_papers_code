@@ -84,8 +84,7 @@ class CorpusEvaluators:
         del state["loss_calculator.projection.weight"]
         self.spk.load_state_dict(state, strict=True)
         del state
-        # Leave the frozen speaker model on CPU to reserve GPU space for Whisper beam search.
-        self.spk = self.spk.cpu().eval().requires_grad_(False)
+        self.spk = self.spk.to(self.device).eval().requires_grad_(False)
         self.av = load_av_reader(data_root)
         self.av.model.requires_grad_(False)
 
@@ -119,7 +118,7 @@ class CorpusEvaluators:
         wave = wave.mean(dim=0, keepdim=True)
         if sr != 16000:
             wave = torchaudio.functional.resample(wave, sr, 16000)
-        return self.spk(wave)
+        return self.spk(wave.to(self.device)).cpu()
 
     @torch.inference_mode()
     def score(self, request):
@@ -135,7 +134,7 @@ class CorpusEvaluators:
         target_file = Path(target["audio_relative_path"]).with_suffix(".npy")
         ref_file = Path(ref["audio_relative_path"]).with_suffix(".npy")
         wer, counts = self.transcribe(gen, target["text"])
-        spk_ref = cached_feature(self.cache / "speaker_cpu_fp32" / ref_file, lambda: self.speaker(ref_wav))
+        spk_ref = cached_feature(self.cache / "speaker" / ref_file, lambda: self.speaker(ref_wav))
         r_spk = F.cosine_similarity(spk_ref, self.speaker(gen)).item()
         mouth = target["source"]["mouth_dir"]
         self.av.images = self.mouth(target_key)
@@ -155,7 +154,7 @@ def main():
     output = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1)
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     data, cache, device = sys.argv[1:]
-    torch.set_num_threads(2)
+    torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     models = CorpusEvaluators(Path(data), Path(cache), int(device))
     for line in sys.stdin:

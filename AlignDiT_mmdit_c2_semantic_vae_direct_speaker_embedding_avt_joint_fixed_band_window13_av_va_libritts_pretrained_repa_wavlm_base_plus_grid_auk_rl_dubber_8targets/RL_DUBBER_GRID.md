@@ -22,7 +22,7 @@ bash src/aligndit/run/train/rl_dubber_grid.sh --resume --reward-cache /tmp/align
 | --- | --- |
 | 文本 | Whisper-large-v3 按 GRID 评测规则转写和归一化。每条候选奖励为 `1 − min(WER, 1)` |
 | AVSync | 同一目标唇帧，分别与真实 B 音频及候选音频输入 AV-HuBERT，再取对应帧余弦的平均值 |
-| SPKSIM | 冻结的 WavLM 说话人模型在 CPU 上以 FP32 比较参考 A 和候选音频。独立缓存 CPU 参考声纹，为同卡 Whisper 的束搜索腾出显存 |
+| SPKSIM | 冻结的 WavLM 说话人模型在评分 GPU 上以 FP32 比较参考 A 和候选音频。GPU 与 CPU 分别缓存参考声纹 |
 
 每个奖励先在同一条件的候选间标准化，再加权求和，并在八个完整组的全部候选上作第二次标准化。优势裁剪后映射到 [0, 1]。每轮重新加噪，时间从噪声 0 走向端点 1，目标速度是生成端点减去新噪声。RL-Dubber 公式 11–12 的正、负速度场共用 rollout 时的冻结策略。条件 KL 采用对固定 SFT 参考的速度均方差，只对超阈值的样本求均值。文献依据为 [RL-Dubber 第 3.2–3.4 节](../../papers/RL-Dubber/auto/RL-Dubber.md)。
 
