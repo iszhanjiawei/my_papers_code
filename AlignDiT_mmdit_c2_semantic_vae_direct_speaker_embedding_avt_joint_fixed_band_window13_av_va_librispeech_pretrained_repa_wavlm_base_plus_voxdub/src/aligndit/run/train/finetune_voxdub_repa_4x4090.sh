@@ -36,7 +36,7 @@ for package in (aligndit, f5_tts):
     if Path(package.__file__).resolve().parent != Path("src", package.__name__).resolve():
         raise RuntimeError(f"Wrong experiment package: {package.__file__}")
 from aligndit.model.fixed_temporal_band_contract import validate_fixed_band_training_config
-from aligndit.model.libritts_pretrained_migration import validate_libritts_checkpoint_artifact
+from aligndit.model.semantic_vae_direct_migration import validate_parent_artifacts
 from aligndit.script.train.finetune_semantic_vae_c2_direct_speaker import (
     dataset_from_config,
     validate_repa_training_config,
@@ -51,7 +51,14 @@ validate_voxdub_config_ready(cfg)
 validate_fixed_band_training_config(cfg)
 validate_repa_training_config(cfg)
 dataset = dataset_from_config(cfg)
-validate_libritts_checkpoint_artifact(cfg.ckpts.pretrained_path, cfg)
+parent, _ = validate_parent_artifacts(
+    cfg.ckpts.pretrained_path,
+    cfg.ckpts.parent_contract_path,
+    expected_checkpoint_sha256=cfg.ckpts.expected_parent_sha256,
+    expected_checkpoint_size=cfg.ckpts.expected_parent_size,
+    expected_contract_sha256=cfg.ckpts.expected_parent_contract_sha256,
+)
+print(f"Verified LibriSpeech S2c 70k audio EMA checkpoint and training contract: {parent}")
 sampler = DynamicBatchSampler(SequentialSampler(dataset), cfg.datasets.batch_size_per_gpu,
                               max_samples=cfg.datasets.max_samples, random_seed=cfg.seed)
 steps = [len(BatchSamplerShard(sampler, num_processes=4, process_index=rank, even_batches=False))

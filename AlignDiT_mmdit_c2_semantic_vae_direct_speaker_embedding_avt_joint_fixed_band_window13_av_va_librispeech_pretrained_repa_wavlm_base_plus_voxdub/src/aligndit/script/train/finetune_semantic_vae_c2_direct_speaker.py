@@ -85,10 +85,16 @@ def validate_voxdub_config_ready(model_cfg):
         raise ValueError("This VoxDub run saves only model_150000.pt at its final update")
     if data.name != VOXDUB_DATASET_NAME:
         raise ValueError("This experiment only trains VoxDub80h")
-    if "voxdub" not in Path(model_cfg.ckpts.save_dir).resolve().name.lower():
-        raise ValueError("VoxDub requires its own checkpoint directory")
-    if "voxdub" not in model_cfg.model.name.lower() or model_cfg.model.repa_lambda != 0.1:
-        raise ValueError("Expected a VoxDub run with the WavLM REPA objective")
+    if ckpts.initialization_mode != "s2c" or ckpts.expected_parent_update != 70_000:
+        raise ValueError("This VoxDub experiment requires the LibriSpeech S2c 70k audio EMA")
+    save_dir = Path(ckpts.save_dir).resolve()
+    for name in (model_cfg.model.name, save_dir.name):
+        if "voxdub" not in name.lower() or "librispeech_pretrained" not in name:
+            raise ValueError("Use dedicated LibriSpeech VoxDub run and checkpoint names")
+    if any(save_dir.glob("*.pt")) or any(save_dir.glob("*.safetensors")):
+        raise RuntimeError(f"Fresh S2c initialization requires a directory without existing weights: {save_dir}")
+    if model_cfg.model.repa_lambda != 0.1:
+        raise ValueError("Expected the VoxDub WavLM REPA objective")
     root = Path(data.cache_root).resolve(strict=True)
     for field, relative in (("speaker_embedding_cache_dir", "camp"), ("repa_feature_cache_dir", "wavlm")):
         if Path(data[field]).resolve(strict=True) != root / relative:
@@ -232,7 +238,7 @@ def main(model_cfg):
         expected_parent_size=model_cfg.ckpts.expected_parent_size,
         expected_parent_contract_sha256=model_cfg.ckpts.expected_parent_contract_sha256,
         expected_parent_update=model_cfg.ckpts.expected_parent_update,
-        initialization_mode=model_cfg.ckpts.get("initialization_mode", "s2c"),
+        initialization_mode=model_cfg.ckpts.initialization_mode,
         ctc_target_lambda=model_cfg.model.ctc_lambda,
         ctc_warmup_start=model_cfg.model.ctc_warmup_start,
         ctc_warmup_end=model_cfg.model.ctc_warmup_end,
@@ -241,7 +247,6 @@ def main(model_cfg):
     set_seed(int(model_cfg.seed) + trainer.accelerator.process_index)
     train_dataset = dataset_from_config(model_cfg)
     if trainer.is_main:
-        libritts_parent = model_cfg.ckpts.get("initialization_mode", "s2c") == "libritts_text_audio"
         save_dir = Path(model_cfg.ckpts.save_dir)
         save_dir.mkdir(parents=True, exist_ok=True)
         contract = {
@@ -249,15 +254,8 @@ def main(model_cfg):
             "project_dir": str(Path.cwd()),
             "config": OmegaConf.to_container(model_cfg, resolve=True),
             "speaker_cache_metadata": speaker_metadata,
-            "initialization": (
-                "complete LibriTTS text/audio/speaker 50k EMA; vocabulary rows mapped to unchanged CelebVDub IDs; "
-                "new optimizer/update counter; carry parent EMA step"
-                if libritts_parent else "same S2c 70k EMA parent as Direct-C2, new optimizer/update counter"
-            ),
-            "speaker_condition": (
-                "L2 CAM++ -> LibriTTS-pretrained bias-free Linear(192,768), blocks 12..17"
-                if libritts_parent else "L2 CAM++ -> zero-initialized bias-free Linear(192,768), blocks 12..17"
-            ),
+            "initialization": "LibriSpeech S2c audio EMA at 70k, fresh optimizer, VoxDub update 0",
+            "speaker_condition": "L2 CAM++ -> zero-initialized bias-free Linear(192,768), blocks 12..17",
             "seed": int(model_cfg.seed),
             "tensorboard_logdir": str(Path("runs", exp_name).resolve()),
         }

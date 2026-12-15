@@ -13,6 +13,7 @@ from pathlib import Path
 
 import torch
 
+from aligndit.model.repa import REPA_PROJECTOR_SHAPES, validate_repa_projector
 from aligndit.model.semantic_vae_direct_migration import sha256_file
 
 
@@ -33,14 +34,6 @@ CTC_ROW_KEYS = frozenset(
     f"transformer.projectors_ctc.{index}.model.6.{suffix}"
     for index in (0, 1) for suffix in ("weight", "bias")
 )
-REPA_PROJECTOR_SHAPES = {
-    "transformer.repa_projector.0.weight": (2048, 768),
-    "transformer.repa_projector.0.bias": (2048,),
-    "transformer.repa_projector.2.weight": (2048, 2048),
-    "transformer.repa_projector.2.bias": (2048,),
-    "transformer.repa_projector.4.weight": (768, 2048),
-    "transformer.repa_projector.4.bias": (768,),
-}
 
 
 def _plain(config):
@@ -201,12 +194,7 @@ def validate_repa_transfer_keys(source, target) -> list[str]:
         raise ValueError("LibriTTS parent must contain its original 802 tensors without a REPA projector")
     if len(target) != 808 or set(target) != set(source) | new_keys:
         raise ValueError("LibriTTS transfer requires all 802 parent tensor names plus only six REPA projector tensors")
-    for key, shape in REPA_PROJECTOR_SHAPES.items():
-        value = target[key]
-        if not isinstance(value, torch.Tensor) or not value.is_floating_point() or tuple(value.shape) != shape:
-            raise ValueError(f"Unexpected new REPA projector tensor: {key}")
-        if not value.is_meta and not torch.isfinite(value).all():
-            raise ValueError(f"Non-finite newly initialized REPA projector tensor: {key}")
+    validate_repa_projector(target)
     return sorted(new_keys)
 
 

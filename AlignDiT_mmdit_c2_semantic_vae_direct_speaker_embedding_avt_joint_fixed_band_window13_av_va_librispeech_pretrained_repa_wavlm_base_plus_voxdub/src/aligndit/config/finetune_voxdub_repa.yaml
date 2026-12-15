@@ -42,7 +42,7 @@ optim:
   bnb_optimizer: false
   run_until_update: 150000
 model:
-  name: AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_voxdub
+  name: AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_librispeech_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_voxdub
   tokenizer: char
   tokenizer_path: null
   backbone: DiT_VT_MMDiT
@@ -97,17 +97,17 @@ model:
 ema:
   beta: 0.999
 ckpts:
-  pretrained_path: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/alignDiT_idea6/libriSpeech_LibriTTS_pretrained_models/model_00050000.pt
-  expected_parent_sha256: 4ee7dd9e1377728a042e75ebbbe70c2a12cd830c9b078afe13ebca289d03503c
-  expected_parent_size: 5048750348
-  expected_parent_update: 50000
-  parent_contract_path: null
-  expected_parent_contract_sha256: 88e16bfe6a0c393bd4236e70a1bebd824713cc00c06bbb709e3a530d433f236f
+  pretrained_path: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_SemanticVAE_mel_warmstart_s2c_40hz_LibriSpeech/model_70000.pt
+  expected_parent_sha256: 02e35cf3e0de2a10573fb6efd8e5b7cdf0c59a18ea07807f34e5c7bf9c1395c4
+  expected_parent_size: 2762690094
+  expected_parent_update: 70000
+  parent_contract_path: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_SemanticVAE_mel_warmstart_s2c_40hz_LibriSpeech/training_contract.json
+  expected_parent_contract_sha256: 3d6fcf6649511a0f21546ca995ed047dfcca5ff58e9c2d3196d7c67b24e7633d
   logger: tensorboard
   log_samples: false
   save_per_updates: 150000
   keep_last_n_checkpoints: -1
   last_per_updates: 0  # Disable periodic and exit-time model_last.pt writes.
-  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_40hz_VoxDub80h_char
-  initialization_mode: libritts_text_audio
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_librispeech_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_40hz_VoxDub80h_char
+  initialization_mode: s2c
 seed: 666

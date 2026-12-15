@@ -10,6 +10,8 @@ from typing import Any
 import torch
 from torch import nn
 
+from aligndit.model.repa import REPA_PROJECTOR_SHAPES, validate_repa_projector
+
 
 EXPECTED_SOURCE_KEYS = 313
 EXPECTED_TARGET_KEYS = 703
@@ -246,6 +248,12 @@ def migrate_s2c_ema_into_model(
     expected_new_keys = _expected_new_target_keys(
         text_joint_attention=text_joint_attention, has_speaker=has_speaker
     )
+    # The audio parent contributes no WavLM head. Keep the exact AVT key checks.
+    repa_keys = set()
+    if getattr(model.transformer, "repa_projector", None) is not None:
+        validate_repa_projector(target_state)
+        repa_keys = set(REPA_PROJECTOR_SHAPES)
+        expected_new_keys.update(repa_keys)
     if set(new_target) != expected_new_keys:
         raise RuntimeError(
             "Unexpected S2c-to-C2 new tensor keys: "
@@ -281,10 +289,10 @@ def migrate_s2c_ema_into_model(
     )
     expected_counts = (
         EXPECTED_SOURCE_KEYS,
-        expected_target_count + int(has_speaker),
+        expected_target_count + int(has_speaker) + len(repa_keys),
         EXPECTED_LOADED_KEYS,
         EXPECTED_IGNORED_SOURCE_KEYS,
-        expected_new_count + int(has_speaker),
+        expected_new_count + int(has_speaker) + len(repa_keys),
     )
     if actual_counts != expected_counts:
         raise RuntimeError(

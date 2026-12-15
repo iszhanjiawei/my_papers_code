@@ -17,6 +17,24 @@ WAVLM_BASE_PLUS_DIM = 768
 WAVLM_BASE_PLUS_LAYER = 12
 WAVLM_FRAME_STRIDE_SAMPLES = 320
 REPA_CACHE_DTYPE = np.dtype("float16")
+REPA_PROJECTOR_SHAPES = {
+    "transformer.repa_projector.0.weight": (2048, 768),
+    "transformer.repa_projector.0.bias": (2048,),
+    "transformer.repa_projector.2.weight": (2048, 2048),
+    "transformer.repa_projector.2.bias": (2048,),
+    "transformer.repa_projector.4.weight": (768, 2048),
+    "transformer.repa_projector.4.bias": (768,),
+}
+
+
+def validate_repa_projector(target) -> None:
+    """Verify the freshly initialized WavLM-Base+ projection head before transfer."""
+    for key, shape in REPA_PROJECTOR_SHAPES.items():
+        value = target.get(key)
+        if not isinstance(value, torch.Tensor) or not value.is_floating_point() or tuple(value.shape) != shape:
+            raise ValueError(f"Unexpected new REPA projector tensor: {key}")
+        if not value.is_meta and not torch.isfinite(value).all():
+            raise ValueError(f"Non-finite newly initialized REPA projector tensor: {key}")
 
 
 class RepaFeatureError(RuntimeError):
