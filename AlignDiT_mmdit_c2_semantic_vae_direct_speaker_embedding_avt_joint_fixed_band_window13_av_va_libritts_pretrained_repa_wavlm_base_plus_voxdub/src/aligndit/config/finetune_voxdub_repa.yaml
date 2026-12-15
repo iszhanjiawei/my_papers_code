@@ -42,7 +42,7 @@ optim:
   bnb_optimizer: false
   run_until_update: 150000
 model:
-  name: AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_voxdub
+  name: AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_voxdub_last5k
   tokenizer: char
   tokenizer_path: null
   backbone: DiT_VT_MMDiT
@@ -107,7 +107,7 @@ ckpts:
   log_samples: false
   save_per_updates: 150000
   keep_last_n_checkpoints: -1
-  last_per_updates: 0  # Disable periodic and exit-time model_last.pt writes.
-  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_40hz_VoxDub80h_char
+  last_per_updates: 5000
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_40hz_VoxDub80h_char_last5k
   initialization_mode: libritts_text_audio
 seed: 666

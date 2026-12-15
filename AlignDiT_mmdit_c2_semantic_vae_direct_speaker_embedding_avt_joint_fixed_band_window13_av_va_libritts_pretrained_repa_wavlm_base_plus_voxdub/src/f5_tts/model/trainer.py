@@ -3,6 +3,8 @@ from __future__ import annotations
 import gc
 import math
 import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import torch
 import torchaudio
@@ -157,7 +159,15 @@ class Trainer:
             if not os.path.exists(self.checkpoint_path):
                 os.makedirs(self.checkpoint_path)
             if last:
-                self.accelerator.save(checkpoint, f"{self.checkpoint_path}/model_last.pt")
+                # Keep the previous resume point readable until the new file is complete.
+                destination = Path(self.checkpoint_path) / "model_last.pt"
+                with NamedTemporaryFile(dir=destination.parent, prefix=".model_last.", suffix=".tmp", delete=False) as file:
+                    temporary = Path(file.name)
+                try:
+                    self.accelerator.save(checkpoint, str(temporary))
+                    os.replace(temporary, destination)
+                finally:
+                    temporary.unlink(missing_ok=True)
                 print(f"Saved last checkpoint at update {update}")
             else:
                 if self.keep_last_n_checkpoints == 0:

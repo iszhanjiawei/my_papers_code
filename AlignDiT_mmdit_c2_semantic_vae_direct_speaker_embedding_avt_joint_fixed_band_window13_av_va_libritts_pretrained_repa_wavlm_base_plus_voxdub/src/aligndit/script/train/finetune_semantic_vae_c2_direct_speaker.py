@@ -81,8 +81,8 @@ def validate_voxdub_config_ready(model_cfg):
     data = model_cfg.datasets
     ckpts = model_cfg.ckpts
     if (model_cfg.optim.run_until_update != 150_000 or ckpts.save_per_updates != 150_000
-            or ckpts.last_per_updates != 0 or ckpts.keep_last_n_checkpoints == 0):
-        raise ValueError("This VoxDub run saves only model_150000.pt at its final update")
+            or ckpts.last_per_updates != 5_000 or ckpts.keep_last_n_checkpoints == 0):
+        raise ValueError("VoxDub saves model_last.pt every 5000 updates and model_150000.pt at the end")
     if data.name != VOXDUB_DATASET_NAME:
         raise ValueError("This experiment only trains VoxDub80h")
     if "voxdub" not in Path(model_cfg.ckpts.save_dir).resolve().name.lower():

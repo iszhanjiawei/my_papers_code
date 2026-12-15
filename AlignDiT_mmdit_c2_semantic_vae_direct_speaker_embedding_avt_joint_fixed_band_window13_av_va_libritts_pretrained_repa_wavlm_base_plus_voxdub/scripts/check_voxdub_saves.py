@@ -2,7 +2,7 @@
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import torch
 from omegaconf import OmegaConf
@@ -41,9 +41,11 @@ def run_boundary(cfg, start, folder):
     trainer.accelerator.unwrap_model.side_effect = lambda model: model
     trainer.accelerator.accumulate.side_effect = lambda model: nullcontext()
     trainer.accelerator.backward.side_effect = lambda loss: loss.backward()
+    trainer.accelerator.save.side_effect = torch.save
     trainer.model = TinyModel()
     trainer.ema_model = Mock()
-    trainer.optimizer = torch.optim.SGD(trainer.model.parameters(), lr=0.01)
+    trainer.ema_model.state_dict.return_value = {"step": torch.tensor(start)}
+    trainer.optimizer = torch.optim.SGD(trainer.model.parameters(), lr=0.01, momentum=0.9)
     trainer.checkpoint_path = folder
     trainer.logger = None
     trainer.log_samples = False
@@ -58,19 +60,49 @@ def run_boundary(cfg, start, folder):
     trainer.save_per_updates = cfg.ckpts.save_per_updates
     trainer.last_per_updates = default(cfg.ckpts.last_per_updates, trainer.save_per_updates)
     trainer.keep_last_n_checkpoints = cfg.ckpts.keep_last_n_checkpoints
-    trainer.load_checkpoint = lambda: start
-    trainer.train(TinyDataset(), num_workers=0)
+    with patch.object(trainer, "load_checkpoint", return_value=start):
+        trainer.train(TinyDataset(), num_workers=0)
     assert trainer.ema_model.update.call_count == min(2, max(0, 150000 - start))
-    return [(call.args[0]["update"], Path(call.args[1]).name) for call in trainer.accelerator.save.call_args_list]
+    return trainer
 
 
 if __name__ == "__main__":
     cfg = OmegaConf.load(Path(__file__).resolve().parents[1] / "src/aligndit/config/finetune_voxdub_repa.yaml")
     assert cfg.optim.run_until_update == cfg.ckpts.save_per_updates == 150000
-    assert cfg.ckpts.last_per_updates == 0
-    with TemporaryDirectory() as folder:
-        for start in (0, 4999, 49999, 99999, 149999, 150000):
-            saves = run_boundary(cfg, start, folder)
-            assert saves == ([(150000, "model_150000.pt")] if start == 149999 else []), (start, saves)
-            print("start", start, "save calls", saves)
-        assert not list(Path(folder).iterdir())
+    assert cfg.ckpts.last_per_updates == 5000
+    for start, expected_updates in (
+        (0, [2]),  # end of the tiny dataset, outside the rolling interval
+        (4999, [5000, 5001]),
+        (49998, [50000]),
+        (99998, [100000]),
+        (149999, [150000, 150000]),
+        (150000, []),
+    ):
+        with TemporaryDirectory() as folder:
+            trainer = run_boundary(cfg, start, folder)
+            updates = [call.args[0]["update"] for call in trainer.accelerator.save.call_args_list]
+            assert updates == expected_updates, (start, updates)
+            expected_files = {"model_last.pt"} if updates else set()
+            if start == 149999:
+                expected_files.add("model_150000.pt")
+            assert {p.name for p in Path(folder).iterdir()} == expected_files
+            print("start", start, "writes", updates, "files", sorted(expected_files))
+            if not updates:
+                continue
+            # A failed replacement must leave the previous rolling checkpoint recoverable.
+            trainer.accelerator.save.side_effect = OSError("simulated interrupted save")
+            try:
+                trainer.save_checkpoint(updates[-1] + 1, last=True)
+            except OSError as exc:
+                assert str(exc) == "simulated interrupted save"
+            else:
+                raise AssertionError("Expected the interrupted save to fail")
+            assert {p.name for p in Path(folder).iterdir()} == expected_files
+            saved_value = trainer.model.value.detach().clone()
+            trainer.model.value.detach().zero_()
+            trainer.optimizer.state.clear()
+            trainer.scheduler.last_epoch = -1
+            assert trainer.load_checkpoint() == updates[-1]
+            assert torch.equal(trainer.model.value, saved_value)
+            assert trainer.optimizer.state and trainer.scheduler.last_epoch > 0
+            trainer.ema_model.load_state_dict.assert_called_once_with({"step": torch.tensor(start)})

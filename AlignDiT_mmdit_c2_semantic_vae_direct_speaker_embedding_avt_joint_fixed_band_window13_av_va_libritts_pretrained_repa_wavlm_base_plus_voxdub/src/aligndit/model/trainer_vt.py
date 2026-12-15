@@ -338,8 +338,8 @@ class Trainer_VT(Trainer):
                         )
                         self.model.train()
 
-        # A zero last interval disables both periodic and end-of-training rolling saves.
-        if self.last_per_updates:
+        # A periodic save already covers an aligned final update.
+        if self.last_per_updates and global_update % self.last_per_updates:
             self.save_checkpoint(global_update, last=True)
 
         if self.logger == "tensorboard" and self.is_main:
