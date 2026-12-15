@@ -8,6 +8,7 @@ python_bin="${PYTHON_BIN:-${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python}"
 export PATH="$(dirname "$python_bin"):$PATH"
 export PYTHONPATH="$project_root/src${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONUNBUFFERED=1
+export PYTHONDONTWRITEBYTECODE=1
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}"
 export NCCL_TIMEOUT="${NCCL_TIMEOUT:-1200}"
@@ -25,7 +26,15 @@ fi
 import sys
 from pathlib import Path
 
+import aligndit
+import f5_tts
 from hydra import compose, initialize_config_dir
+from torch.utils.data import SequentialSampler
+from f5_tts.model.dataset import DynamicBatchSampler
+from accelerate.data_loader import BatchSamplerShard
+for package in (aligndit, f5_tts):
+    if Path(package.__file__).resolve().parent != Path("src", package.__name__).resolve():
+        raise RuntimeError(f"Wrong experiment package: {package.__file__}")
 from aligndit.model.fixed_temporal_band_contract import validate_fixed_band_training_config
 from aligndit.model.libritts_pretrained_migration import validate_libritts_checkpoint_artifact
 from aligndit.script.train.finetune_semantic_vae_c2_direct_speaker import (
@@ -43,6 +52,14 @@ validate_fixed_band_training_config(cfg)
 validate_repa_training_config(cfg)
 dataset = dataset_from_config(cfg)
 validate_libritts_checkpoint_artifact(cfg.ckpts.pretrained_path, cfg)
+sampler = DynamicBatchSampler(SequentialSampler(dataset), cfg.datasets.batch_size_per_gpu,
+                              max_samples=cfg.datasets.max_samples, random_seed=cfg.seed)
+steps = [len(BatchSamplerShard(sampler, num_processes=4, process_index=rank, even_batches=False))
+         for rank in range(4)]
+if len(set(steps)) != 1 or steps[0] * cfg.optim.epochs < cfg.optim.run_until_update * cfg.optim.grad_accumulation_steps:
+    raise RuntimeError(f"Check the four-rank training budget: {steps} batches per epoch")
+print(f"VoxDub training in {Path.cwd()}, batches per rank {steps}, stop at {cfg.optim.run_until_update}")
+print(f"Training manifest {dataset.manifest_path}, checkpoints {cfg.ckpts.save_dir}")
 batch = dataset.collate_fn([dataset[i] for i in (0, len(dataset) // 2, len(dataset) - 1)])
 print(f"VoxDub preflight passed: {len(dataset)} rows, latent batch {tuple(batch['mel'].shape)}, "
       f"video batch {tuple(batch['video'].shape)}, teacher batch {tuple(batch['repa_features'].shape)}")
@@ -72,7 +89,7 @@ if any(gpu not in used or used[gpu] > 500 for gpu in selected):
 GPUS
 
 # This project-wide service reads all event subdirectories for the target snapshot.
-bash scripts/start_celeb_repa_tensorboard.sh
+bash scripts/start_voxdub_repa_tensorboard.sh
 exec "$python_bin" -u -m accelerate.commands.launch \
     --multi_gpu --mixed_precision bf16 --num_machines 1 --dynamo_backend no \
     --num_processes 4 --main_process_port "${TRAIN_PORT:-29649}" \

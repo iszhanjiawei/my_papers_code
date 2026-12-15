@@ -1,4 +1,4 @@
-"""Train isolated Semantic-VAE Direct-C2 with frozen CAM++ speaker conditions."""
+"""Train the isolated VoxDub 80h fixed-13 REPA model."""
 
 import json
 import math
@@ -23,7 +23,6 @@ from aligndit.model.repa import (
     WAVLM_BASE_PLUS_REVISION,
     validate_repa_cache_metadata,
 )
-from aligndit.model.semantic_vae_dataset import SemanticVaeCelebVDubDataset
 from aligndit.model.semantic_vae_voxdub_dataset import (
     VOXDUB_DATASET_NAME,
     SemanticVaeVoxDubDataset,
@@ -39,7 +38,7 @@ os.chdir(str(files("aligndit").joinpath("../..")))
 
 
 def validate_repa_training_config(model_cfg):
-    """Validate the fixed reference REPA recipe and pinned CelebV-Dub targets."""
+    """Validate the fixed reference REPA recipe and pinned VoxDub targets."""
 
     repa_lambda = float(OmegaConf.select(model_cfg, "model.repa_lambda", default=0.0))
     if not math.isfinite(repa_lambda) or repa_lambda < 0:
@@ -79,28 +78,34 @@ def validate_repa_training_config(model_cfg):
 
 
 def validate_voxdub_config_ready(model_cfg):
-    if OmegaConf.select(model_cfg, "datasets.name") == VOXDUB_DATASET_NAME:
-        return validate_voxdub_ready(
-            model_cfg.datasets.cache_root,
-            inventory_sha256=model_cfg.datasets.expected_inventory_sha256,
-            train_sha256=model_cfg.datasets.expected_manifest_sha256,
-        )
-    return None
+    data = model_cfg.datasets
+    ckpts = model_cfg.ckpts
+    if (model_cfg.optim.run_until_update != 150_000 or ckpts.save_per_updates != 150_000
+            or ckpts.last_per_updates != 0 or ckpts.keep_last_n_checkpoints == 0):
+        raise ValueError("This VoxDub run saves only model_150000.pt at its final update")
+    if data.name != VOXDUB_DATASET_NAME:
+        raise ValueError("This experiment only trains VoxDub80h")
+    if "voxdub" not in Path(model_cfg.ckpts.save_dir).resolve().name.lower():
+        raise ValueError("VoxDub requires its own checkpoint directory")
+    if "voxdub" not in model_cfg.model.name.lower() or model_cfg.model.repa_lambda != 0.1:
+        raise ValueError("Expected a VoxDub run with the WavLM REPA objective")
+    root = Path(data.cache_root).resolve(strict=True)
+    for field, relative in (("speaker_embedding_cache_dir", "camp"), ("repa_feature_cache_dir", "wavlm")):
+        if Path(data[field]).resolve(strict=True) != root / relative:
+            raise ValueError(f"{field} must belong to the selected VoxDub cache")
+    return validate_voxdub_ready(
+        root,
+        inventory_sha256=data.expected_inventory_sha256,
+        train_sha256=data.expected_manifest_sha256,
+    )
 
 
 def dataset_from_config(model_cfg):
-    """Build the exact training split for launch, preflight and batch checks."""
-
-    repa_enabled = float(OmegaConf.select(model_cfg, "model.repa_lambda", default=0.0)) > 0
-    dataset_class = SemanticVaeCelebVDubDataset
-    dataset_options = {}
-    if OmegaConf.select(model_cfg, "datasets.name") == VOXDUB_DATASET_NAME:
-        dataset_class = SemanticVaeVoxDubDataset
-        dataset_options = {
-            "expected_split_counts": dict(model_cfg.datasets.voxdub_split_counts),
-            "expected_ctc_infeasible_count": int(model_cfg.datasets.voxdub_ctc_infeasible_count),
-        }
-    return dataset_class(
+    """Only the verified train partition may enter the optimizer."""
+    validate_voxdub_config_ready(model_cfg)
+    return SemanticVaeVoxDubDataset(
+        expected_split_counts=dict(model_cfg.datasets.voxdub_split_counts),
+        expected_ctc_infeasible_count=int(model_cfg.datasets.voxdub_ctc_infeasible_count),
         manifest_path=model_cfg.datasets.manifest_path,
         cache_root=model_cfg.datasets.cache_root,
         normalization_path=model_cfg.datasets.normalization_path,
@@ -114,13 +119,12 @@ def dataset_from_config(model_cfg):
         speaker_embedding_dim=int(model_cfg.datasets.speaker_embedding_dim),
         speaker_embedding_model_id=model_cfg.datasets.speaker_embedding_model_id,
         speaker_embedding_checkpoint_sha256=model_cfg.datasets.speaker_embedding_checkpoint_sha256,
-        repa_feature_cache_dir=(model_cfg.datasets.repa_feature_cache_dir if repa_enabled else None),
-        repa_feature_dim=(int(model_cfg.datasets.repa_feature_dim) if repa_enabled else 768),
-        repa_model_id=(model_cfg.datasets.repa_model_id if repa_enabled else None),
-        repa_model_revision=(model_cfg.datasets.repa_model_revision if repa_enabled else None),
-        repa_checkpoint_sha256=(model_cfg.datasets.repa_checkpoint_sha256 if repa_enabled else None),
-        repa_teacher_layer=(int(model_cfg.datasets.repa_teacher_layer) if repa_enabled else None),
-        **dataset_options,
+        repa_feature_cache_dir=model_cfg.datasets.repa_feature_cache_dir,
+        repa_feature_dim=int(model_cfg.datasets.repa_feature_dim),
+        repa_model_id=model_cfg.datasets.repa_model_id,
+        repa_model_revision=model_cfg.datasets.repa_model_revision,
+        repa_checkpoint_sha256=model_cfg.datasets.repa_checkpoint_sha256,
+        repa_teacher_layer=int(model_cfg.datasets.repa_teacher_layer),
     )
 
 
@@ -144,7 +148,7 @@ def make_repa_contract(model_cfg, dataset):
     }
 
 
-@hydra.main(version_base="1.3", config_path=str(files("aligndit").joinpath("config")), config_name=None)
+@hydra.main(version_base="1.3", config_path=str(files("aligndit").joinpath("config")), config_name="finetune_voxdub_repa")
 def main(model_cfg):
     validate_voxdub_config_ready(model_cfg)
     set_seed(int(model_cfg.seed))
@@ -272,7 +276,7 @@ def main(model_cfg):
 
     if trainer.is_main:
         print(
-            "Direct-C2 CAM++ speaker CTC-warmup dataset validated: "
+            "VoxDub80h train split validated: "
             f"records={len(train_dataset)}, CTC feasible={train_dataset.ctc_feasible_count}, "
             f"CTC zero_infinity-only={train_dataset.ctc_infeasible_count}; "
             f"ctc_lambda=0 through update {model_cfg.model.ctc_warmup_start}, "

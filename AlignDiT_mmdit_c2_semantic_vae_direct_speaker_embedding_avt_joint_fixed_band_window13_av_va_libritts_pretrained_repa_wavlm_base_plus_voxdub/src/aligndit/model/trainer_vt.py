@@ -299,7 +299,7 @@ class Trainer_VT(Trainer):
                         for k, v in loss_components.items():
                             self.writer.add_scalar(k, v, global_update)
 
-                if global_update % self.last_per_updates == 0 and self.accelerator.sync_gradients:
+                if self.last_per_updates and global_update % self.last_per_updates == 0 and self.accelerator.sync_gradients:
                     self.save_checkpoint(global_update, last=True)
 
                 if global_update % self.save_per_updates == 0 and self.accelerator.sync_gradients:
@@ -338,7 +338,9 @@ class Trainer_VT(Trainer):
                         )
                         self.model.train()
 
-        self.save_checkpoint(global_update, last=True)
+        # A zero last interval disables both periodic and end-of-training rolling saves.
+        if self.last_per_updates:
+            self.save_checkpoint(global_update, last=True)
 
         if self.logger == "tensorboard" and self.is_main:
             self.writer.flush()
