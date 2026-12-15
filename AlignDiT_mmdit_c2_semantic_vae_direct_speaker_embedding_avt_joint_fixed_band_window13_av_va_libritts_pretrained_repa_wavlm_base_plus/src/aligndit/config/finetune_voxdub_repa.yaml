@@ -1,0 +1,25 @@
+defaults:
+  - finetune_celebvdub_repa
+  - _self_
+
+# Keep the fixed13 LibriTTS initialization, loss schedule and batch settings.
+# Bind all features to the selected VoxDub v1 inventory.
+datasets:
+  name: VoxDub80h
+  cache_root: ${oc.env:ROOT_PREFIX,''}/zjw524/datasets/voxdub_80h/features/aligndit_v1
+  expected_manifest_sha256: 5db6324117452df54bf5d6f34d2de6c30c6fba33d8e8bdc66e451508152e7c76
+  expected_inventory_sha256: 971b85ac2f186d58e08b2646957b00a780dcd4f6a9fa99ac9f8419cf2f79f149
+  expected_record_count: 51994
+  voxdub_split_counts:
+    train: 51994
+    val: 345
+    test: 672
+  voxdub_ctc_infeasible_count: 0
+  speaker_embedding_cache_dir: ${datasets.cache_root}/camp
+  repa_feature_cache_dir: ${datasets.cache_root}/wavlm
+
+model:
+  name: AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_voxdub
+
+ckpts:
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_40hz_VoxDub80h_char

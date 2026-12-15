@@ -24,6 +24,11 @@ from aligndit.model.repa import (
     validate_repa_cache_metadata,
 )
 from aligndit.model.semantic_vae_dataset import SemanticVaeCelebVDubDataset
+from aligndit.model.semantic_vae_voxdub_dataset import (
+    VOXDUB_DATASET_NAME,
+    SemanticVaeVoxDubDataset,
+    validate_voxdub_ready,
+)
 from aligndit.model.speaker_embedding import validate_speaker_cache_metadata
 from aligndit.model.trainer_semantic_vae_direct_speaker import SemanticVaeDirectC2SpeakerTrainer
 from aligndit.model.trainer_semantic_vae_fixed_band import SemanticVaeFixedBandTrainer
@@ -73,11 +78,29 @@ def validate_repa_training_config(model_cfg):
     )
 
 
+def validate_voxdub_config_ready(model_cfg):
+    if OmegaConf.select(model_cfg, "datasets.name") == VOXDUB_DATASET_NAME:
+        return validate_voxdub_ready(
+            model_cfg.datasets.cache_root,
+            inventory_sha256=model_cfg.datasets.expected_inventory_sha256,
+            train_sha256=model_cfg.datasets.expected_manifest_sha256,
+        )
+    return None
+
+
 def dataset_from_config(model_cfg):
     """Build the exact training split for launch, preflight and batch checks."""
 
     repa_enabled = float(OmegaConf.select(model_cfg, "model.repa_lambda", default=0.0)) > 0
-    return SemanticVaeCelebVDubDataset(
+    dataset_class = SemanticVaeCelebVDubDataset
+    dataset_options = {}
+    if OmegaConf.select(model_cfg, "datasets.name") == VOXDUB_DATASET_NAME:
+        dataset_class = SemanticVaeVoxDubDataset
+        dataset_options = {
+            "expected_split_counts": dict(model_cfg.datasets.voxdub_split_counts),
+            "expected_ctc_infeasible_count": int(model_cfg.datasets.voxdub_ctc_infeasible_count),
+        }
+    return dataset_class(
         manifest_path=model_cfg.datasets.manifest_path,
         cache_root=model_cfg.datasets.cache_root,
         normalization_path=model_cfg.datasets.normalization_path,
@@ -97,6 +120,7 @@ def dataset_from_config(model_cfg):
         repa_model_revision=(model_cfg.datasets.repa_model_revision if repa_enabled else None),
         repa_checkpoint_sha256=(model_cfg.datasets.repa_checkpoint_sha256 if repa_enabled else None),
         repa_teacher_layer=(int(model_cfg.datasets.repa_teacher_layer) if repa_enabled else None),
+        **dataset_options,
     )
 
 
@@ -122,6 +146,7 @@ def make_repa_contract(model_cfg, dataset):
 
 @hydra.main(version_base="1.3", config_path=str(files("aligndit").joinpath("config")), config_name=None)
 def main(model_cfg):
+    validate_voxdub_config_ready(model_cfg)
     set_seed(int(model_cfg.seed))
     model_cls = hydra.utils.get_class(f"aligndit.model.{model_cfg.model.backbone}")
     model_arc = model_cfg.model.arch
