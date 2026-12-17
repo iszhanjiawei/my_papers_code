@@ -4,21 +4,34 @@
 
 ## VoxDub 150k 的 GRPO/AWM 强化学习后训练
 
-在本项目根目录、两张空闲 GPU 上执行下面的命令。脚本使用本目录的 `src`，在第一张卡上更新策略，在第二张卡上常驻四个奖励模型。再次启动同一命令会自动恢复最近的完整存档。请先检查原进程是否仍在运行。
+在本项目根目录运行。两组独立从同一份 150k EMA 初始化，使用相同的目标顺序、采样种子和验证集。Mixed 每步使用 4 条同句和 4 条跨句参考，Cross 每步使用 8 条跨句参考。两组独立保存和恢复，恢复时仅重新执行已停止组的命令。下列命令按本机两张 4090 的编号交叉分配策略和奖励。
 
 ```bash
 mkdir -p logs
 setsid env CUDA_VISIBLE_DEVICES=0,1 PYTHONUNBUFFERED=1 bash scripts/run_grpo_awm.sh >> logs/grpo_awm_voxdub_150k_mixed.log 2>&1 < /dev/null &
 echo "$!" > logs/grpo_awm_voxdub_150k_mixed.pid
+
+setsid env CUDA_VISIBLE_DEVICES=0,1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True PYTHONUNBUFFERED=1 \
+  bash scripts/run_grpo_awm.sh --policy-device cuda:1 --reward-device cuda:0 --same-conditions 0 \
+  --output runs/grpo_awm/voxdub_150k_cross >> logs/grpo_awm_voxdub_150k_cross.log 2>&1 < /dev/null &
+echo "$!" > logs/grpo_awm_voxdub_150k_cross.pid
+```
+
+两个进程启动后，可使用下列命令监控物理 GPU 0 和 1。环境需要 `nvidia-ml-py` 和 TensorBoard。监控每 2 秒采样一次，向 `logs/grpo_awm_gpu_memory.csv` 追加记录，在 TensorBoard 的 `gpu_memory` 下展示两卡的占用、可用显存、采样峰值和利用率。可用显存低于 2 GiB 时在监控日志中记录告警。监控只读显卡状态，两组训练都退出时自动结束，采样间隔内的瞬时峰值可能未记录。
+
+```bash
+source env.sh
+setsid env PYTHONPATH=src "${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python" -u -B scripts/monitor_grpo_awm.py >> logs/grpo_awm_gpu_memory.log 2>&1 < /dev/null &
+echo "$!" > logs/grpo_awm_gpu_memory.pid
 ```
 
 - 由 [VoxDub 配置](src/aligndit/config/finetune_voxdub_repa.yaml) 的 `ckpts.save_dir/model_150000.pt` 加载 EMA，校验权重 SHA256 和固定带宽配置。在线策略和冻结参考均从同一份 EMA 初始化，重新建立 AdamW 优化器。原监督训练目录保持不变。
-- 采用参考项目的 mixed 配置。训练 1,000 步，种子 666，每步 8 个不同目标，其中同句参考 4 个、跨句参考 4 个，每个目标生成 4 个候选。使用 Euler/EPSS 32 NFE，文本和视频 CFG 分别为 5 和 2，sway 为 −1。解码时仅保留目标片段，并按清单的 `num_samples` 裁切。
+- 两组各训练 1,000 步，种子 666，每步 8 个不同目标，每个目标生成 4 个候选。使用 Euler/EPSS 32 NFE，文本和视频 CFG 分别为 5 和 2，sway 为 −1。解码时仅保留目标片段，并按清单的 `num_samples` 裁切。
 - 训练和验证分别在 VoxDub 80h 的 train 和 val 分区内配对。跨句参考需来自同一视频、时间不重叠、长度 2–10 秒、CAM++ 余弦相似度至少 0.65，并排除相同声纹向量和高度重叠台词。使用种子与完整键的 SHA256 确定唯一参考。声纹相似度是身份筛选依据，未经过人工核验。首次构建后有 51,743 个训练目标和 345 个验证目标，配对及校验值位于 `runs/grpo_awm/cache/voxdub_pairs_v1/`。测试集不参与配对或训练。
 - 文本、音画同步、声纹、情感奖励的权重依次为 2、1、1、1。文本使用英语 Whisper 的 1−WER，同步使用同一嘴部视频配合真实及合成音频的 AV-HuBERT 余弦相似度，声纹比较参考语音，情感比较目标语音。按批次标准差缩放各项后，在每组中计算带符号的相对优势。每个候选重加噪 2 次，优化优势加权的流匹配损失与系数 0.1 的参考速度约束。学习率 1e-6，梯度范数上限 1，EMA 衰减 0.95。
-- 默认输出在 `runs/grpo_awm/voxdub_150k_mixed/`。每 250 步先原子替换 `checkpoints/model_last.pt`，再做 EMA 验证。首次验证还会计算起始模型的基线。验证固定抽取 256 个目标，每个目标分别用同句和跨句参考生成，并使用相同的采样种子。最终累计步数 151,000，另保留 `checkpoints/model_151000.pt`。两份权重包含模型、EMA 和优化器状态，推理时须保留同目录的 `speaker_training_contract.json`。若在首个存档前中断，将从 150k 重新开始。
-- TensorBoard 服务状态见 `logs/tensorboard_voxdub_awm.json`，日志根目录为 `runs/grpo_awm`，曲线位于 `voxdub_150k_mixed/events` 的 `loss/`、`rollout/` 和 `dev/` 下。逐步奖励、种子与优势记录在运行目录下的 `train/`，验证结果在 `dev/`，均为 JSON。
-- 运行 CPU 测试可使用 `PYTHONPATH=src /zjw524/ENTER/envs/aligndit/bin/python -m unittest -v scripts.test_grpo_awm scripts.test_voxdub_pairs`。全跨句对照组可另用 `bash scripts/run_grpo_awm.sh --same-conditions 0 --output runs/grpo_awm/voxdub_150k_cross` 启动，须使用独立输出目录。
+- 两组分别输出到 `runs/grpo_awm/voxdub_150k_mixed/` 和 `runs/grpo_awm/voxdub_150k_cross/`。每 250 步先原子替换 `checkpoints/model_last.pt`，再做 EMA 验证。首次验证还会计算起始模型的基线。验证固定抽取 256 个目标，每个目标分别用同句和跨句参考生成，并使用相同的采样种子。最终累计步数 151,000，另保留 `checkpoints/model_151000.pt`。两份权重包含模型、EMA 和优化器状态，推理时须保留同目录的 `speaker_training_contract.json`。若在首个存档前中断，将从 150k 重新开始。
+- TensorBoard 服务状态见 `logs/tensorboard_voxdub_awm.json`，日志根目录为 `runs/grpo_awm`，曲线位于各组 `events` 的 `loss/`、`rollout/` 和 `dev/` 下。逐步奖励、种子与优势记录在运行目录下的 `train/`，验证结果在 `dev/`，均为 JSON。
+- 运行 CPU 测试可使用 `PYTHONPATH=src /zjw524/ENTER/envs/aligndit/bin/python -m unittest -v scripts.test_grpo_awm scripts.test_voxdub_pairs`。
 
 ## 四卡监督训练
 
