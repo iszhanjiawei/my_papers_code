@@ -9,10 +9,23 @@ import torch
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
 from aligndit.rl.experiment_data import formal_dev_pairs, relative_advantages
-from aligndit.rl.train_awm import restore, save_checkpoint, train, update_ema
+from aligndit.rl.train_awm import restore, save_checkpoint, train, trim_reward_cache, update_ema
 
 
 class GroupRewardTests(unittest.TestCase):
+    def test_trim_only_large_idle_cuda_cache(self):
+        with (
+            patch("torch.cuda.memory_reserved", return_value=2 * 1024**3) as reserved,
+            patch("torch.cuda.memory_allocated", side_effect=[1024**3, 1024**3 - 1]),
+            patch("torch.cuda.empty_cache") as trim,
+        ):
+            trim_reward_cache(torch.device("cpu"))
+            reserved.assert_not_called()
+            trim_reward_cache(torch.device("cuda:1"))
+            trim.assert_not_called()
+            trim_reward_cache(torch.device("cuda:1"))
+            trim.assert_called_once_with()
+
     def test_batch_scales_then_group_relative_signed_advantage(self):
         x = torch.tensor(
             [[[0, 1, 2, 1], [1, 0.99, 2, 1], [2, 1.01, 2, 1]], [[3, 2, 2, 0], [3, 5, 2, 0], [3, 3, 2, 0]]],

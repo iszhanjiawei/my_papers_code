@@ -82,6 +82,12 @@ def generate(source, scorer, pair, count, seeds, nfe, pool, ctc=None):
     return condition, endpoints, group
 
 
+def trim_reward_cache(device):
+    """Varying CTC sequence lengths leave cached CUDA blocks unavailable to the separate ASR process."""
+    if device.type == "cuda" and torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device) > 1024**3:
+        torch.cuda.empty_cache()
+
+
 def matrix(groups):
     return [[[c["reward"][r] for r in REWARDS] for c in group["candidates"]] for group in groups]
 
@@ -237,6 +243,8 @@ def train(args, source, scorer, pairs, dev, ctc=None):
                 condition, endpoints, group = generate(
                     source, scorer, pair, args.group, (args.seed, "train", step), args.nfe, pool, ctc
                 )
+                if ctc is not None and ctc.device != source.device:
+                    trim_reward_cache(ctc.device)
                 group["selection"] = pair.get("selection", "unfiltered")
                 groups.append(group)
                 inputs.append((condition, endpoints))
