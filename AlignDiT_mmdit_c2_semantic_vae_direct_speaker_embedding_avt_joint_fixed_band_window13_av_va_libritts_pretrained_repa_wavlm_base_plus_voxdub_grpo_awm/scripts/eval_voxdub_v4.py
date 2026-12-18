@@ -1,7 +1,9 @@
-"""Evaluate the final VoxDub AWM checkpoints on the published v4 Setting 2 split."""
+"""VoxDub v4 Setting 2. Set VOXDUB_AB_BEST=1 to compare the two validation-selected EMA snapshots."""
 
 import argparse
 import json
+import math
+import os
 import sys
 from pathlib import Path
 
@@ -35,18 +37,111 @@ from metrics import check_results, run_metric
 SETTING = "setting2"
 UPDATE = 151000
 METRICS = ("sim", "wer", "emosim", "avsync")
-ARMS = ("cross_speaker_short",)
+AB_ARMS = ("cross_speaker_short", "cross_speaker_short_hard")
+AB_BEST = os.environ.get("VOXDUB_AB_BEST", "0") == "1"
+ARMS = AB_ARMS if AB_BEST else AB_ARMS[:1]
+RUNS = PROJECT / "runs/grpo_awm"
+DEV_STEPS = (250, 500, 750, 1000)
+DEV_PAIRS_SHA256 = "cff637a73eb656a3c67e8282988d30926d7c728af8b54b0e900ed412de0ea5cc"
+
+
+def frozen_dev():
+    """Read validation IDs and word counts only. Selection has no dependency on v4 outputs."""
+    from aligndit.rl.cross_speaker import CACHE_NAME
+    from aligndit.rl.experiment_data import VAL_SHA256
+    from aligndit.rl.reward_worker import normalized_word_count
+
+    manifest = DATASET / "features/aligndit_v1/manifests/val.jsonl"
+    pairs = RUNS / "cache" / CACHE_NAME / "val.jsonl"
+    if sha(pairs) != DEV_PAIRS_SHA256 or sha(manifest) != VAL_SHA256:
+        raise ValueError("Frozen validation pairs or label manifest changed")
+    texts = {r["utterance_key"]: r["text"] for r in map(json.loads, manifest.read_bytes().splitlines())}
+    expected = {}
+    for row in map(json.loads, pairs.read_bytes().splitlines()):
+        target, reference = row["target_key"], row["reference_key"]
+        if not target.startswith("val/") or not reference.startswith("val/") or target in expected:
+            raise ValueError(f"Invalid or repeated validation pair {row}")
+        expected[target] = (reference, normalized_word_count(texts[target]))
+    if len(expected) != 104:
+        raise ValueError("Expected 104 fixed validation pairs")
+    return expected
+
+
+def dev_score(path, step, expected, seed):
+    from aligndit.rl.experiment_data import seed_for
+
+    data = json.loads(path.read_bytes())
+    if data["rl_step"] != step or data["sampling_seed"] != seed or data["policy"] != "ema":
+        raise ValueError(f"Wrong EMA step or seed in {path}")
+    remaining = dict(expected)
+    edits = words = 0
+    for row in data["records"]:
+        target = row["target_key"]
+        if row["protocol"] != "s2" or target not in remaining or len(row["candidates"]) != 1:
+            raise ValueError(f"Unexpected validation record {target} in {path}")
+        reference, count = remaining.pop(target)
+        candidate = row["candidates"][0]
+        wer = candidate["wer"]
+        if (
+            row["reference_key"] != reference
+            or candidate["candidate"] != 0
+            or candidate["seed"] != seed_for(seed, "dev", target, 0)
+            or wer["words"] != count
+            or type(wer["edits"]) is not int
+            or wer["edits"] < 0
+        ):
+            raise ValueError(f"Incorrect partner, noise seed or WER counts for {target} in {path}")
+        edits += wer["edits"]
+        words += count
+    if remaining:
+        raise ValueError(f"Missing {len(remaining)} validation pairs in {path}")
+    pct = 100 * edits / words
+    metrics = data["protocol_metrics"]
+    if set(metrics) != {"s2"} or not math.isclose(metrics["s2"]["corpus_wer_pct"], pct, abs_tol=1e-10):
+        raise ValueError(f"Validation corpus WER mismatch in {path}")
+    return {"update": 150000 + step, "word_errors": edits, "reference_words": words, "corpus_wer_pct": pct}
+
+
+def select_ema():
+    """Rank only the four RL snapshots, with earlier updates winning exact ties."""
+    from aligndit.rl.experiment_data import SEED
+
+    expected = frozen_dev()
+    choices = {}
+    for arm in AB_ARMS:
+        run = RUNS / f"voxdub_150k_{arm}"
+        targets = json.loads((run / "dev_targets.json").read_bytes())
+        pairs = {(p["target_key"], p["reference_key"], p["protocol"]) for p in targets}
+        if len(targets) != len(expected) or pairs != {(t, r, "s2") for t, (r, _) in expected.items()}:
+            raise ValueError(f"Training run {arm} did not use the frozen validation pairs")
+        scores = []
+        for step in DEV_STEPS:
+            checkpoint = arm_checkpoint(arm, 150000 + step)
+            if not checkpoint.is_file() or not checkpoint.stat().st_size:
+                raise FileNotFoundError(f"Missing retained EMA checkpoint {checkpoint}")
+            scores.append(dev_score(run / "dev" / f"step_{step:06d}.json", step, expected, SEED))
+        best = min(scores, key=lambda s: (s["corpus_wer_pct"], s["update"]))
+        choices[arm] = {
+            "method": "minimum validation corpus WER only, earliest update on tie",
+            "pairs_sha256": DEV_PAIRS_SHA256,
+            "samples": len(expected),
+            "seed": SEED,
+            "scores": scores,
+            "update": best["update"],
+        }
+    return choices
 
 
 def arm_directory(arm):
-    return OUTPUT / f"mmdit_rl_{arm}_151k" / SETTING
+    suffix = "dev_best" if AB_BEST else "151k"
+    return OUTPUT / f"mmdit_rl_{arm}_{suffix}" / SETTING
 
 
-def arm_checkpoint(arm):
-    return PROJECT / "runs/grpo_awm" / f"voxdub_150k_{arm}" / "checkpoints" / f"model_{UPDATE}.pt"
+def arm_checkpoint(arm, update=UPDATE):
+    return RUNS / f"voxdub_150k_{arm}" / "checkpoints" / f"model_{update}.pt"
 
 
-def infer(arm):
+def infer(arm, selection):
     from aligndit.script.eval.infer_celebvdub_semantic_vae_s1 import (
         build_model,
         load_composed_config,
@@ -57,7 +152,8 @@ def infer(arm):
 
     manifest, rows = get_rows(SETTING)
     directory = arm_directory(arm)
-    checkpoint = arm_checkpoint(arm)
+    update = selection["update"] if selection else UPDATE
+    checkpoint = arm_checkpoint(arm, update)
     config_path = PROJECT / "src/aligndit/config/finetune_voxdub_repa.yaml"
     config = load_composed_config(config_path)
     normalization = Path(config.datasets.normalization_path)
@@ -73,7 +169,7 @@ def infer(arm):
 
     device = torch.device("cuda:0")
     torch.set_float32_matmul_precision("high")
-    model = build_model(config_path, checkpoint, UPDATE, device)
+    model = build_model(config_path, checkpoint, update, device)
     decoder, codec = load_semantic_vae_decoder(
         repo=WORKSPACE / "papers_codes/Semantic-VAE",
         checkpoint_root=WORKSPACE / "Semantic-VAE/semantic_vae_1000k",
@@ -86,7 +182,8 @@ def infer(arm):
             "arm": arm,
             "checkpoint": str(checkpoint),
             "checkpoint_sha256": sha(checkpoint),
-            "update": UPDATE,
+            "update": update,
+            **({"dev_selection": selection} if selection else {}),
             "manifest": str(manifest),
             "manifest_sha256": sha(manifest),
             "config": str(config_path),
@@ -95,7 +192,7 @@ def infer(arm):
             "target_duration": "aligned VoxDub 40 Hz cache, cropped to manifest audio sample count",
         },
     )
-    print(f"Loaded {arm} {UPDATE} EMA for {len(rows)} clips", flush=True)
+    print(f"Loaded {arm} {update} EMA for {len(rows)} clips", flush=True)
     mean_t = torch.from_numpy(mean).to(device)
     std_t = torch.from_numpy(std).to(device)
     with torch.inference_mode():
@@ -176,7 +273,7 @@ def table_values(scores):
     return " | ".join(f"{scores[metric]['value'] * (100 if metric == 'wer' else 1):.5f}" for metric in METRICS)
 
 
-def summarize():
+def summarize(choices):
     from aligndit.rl.awm_model import CHECKPOINT_SHA256, source_checkpoint
 
     manifest, prompts = get_rows(SETTING)
@@ -185,21 +282,25 @@ def summarize():
         raise ValueError("Inference and evaluation manifests describe different pairs")
     baseline = OUTPUT / "mmdit_150k" / SETTING
     results = []
-    paths = [("VoxDub 150k EMA", baseline, source_checkpoint(), 150000)]
-    paths.extend(
-        (f"{arm.replace('_', ' ').title()} 151k EMA", arm_directory(arm), arm_checkpoint(arm), UPDATE) for arm in ARMS
-    )
+    paths = [("VoxDub 150k EMA", baseline, source_checkpoint(), 150000, None)]
+    for arm in ARMS:
+        selection = choices.get(arm)
+        update = selection["update"] if selection else UPDATE
+        label = str(update) if selection else "151k"
+        name = f"{arm.replace('_', ' ').title()} {label} EMA"
+        paths.append((name, arm_directory(arm), arm_checkpoint(arm, update), update, selection))
     reference = json.loads((baseline / "run_config.json").read_text())
     if reference["checkpoint_sha256"] != CHECKPOINT_SHA256:
         raise ValueError("VoxDub baseline must be the RL initialization checkpoint")
     manifest_digest = sha(manifest)
-    for name, directory, checkpoint, update in paths:
+    for name, directory, checkpoint, update, selection in paths:
         config = json.loads((directory / "run_config.json").read_text())
         if (
             config["manifest_sha256"] != manifest_digest
             or Path(config["checkpoint"]) != checkpoint
             or config["update"] != update
             or config["checkpoint_sha256"] != sha(checkpoint)
+            or config.get("dev_selection") != selection
         ):
             raise ValueError(f"Unexpected checkpoint or manifest for {name}")
         for key in ("sampler", "decoder", "normalization_sha256", "target_duration"):
@@ -228,13 +329,15 @@ def summarize():
             }
         )
 
+    report_name = "cross_speaker_short_ab_dev_best" if choices else "cross_speaker_short"
     save_json(
-        OUTPUT / "cross_speaker_short_summary.json",
+        OUTPUT / f"{report_name}_summary.json",
         {
             "test_set": str(TEST),
             "setting": SETTING,
             "evaluation_manifest_sha256": sha(evaluation),
             "inference_manifest_sha256": manifest_digest,
+            **({"dev_selection": choices} if choices else {}),
             "results": results,
         },
     )
@@ -247,6 +350,28 @@ def summarize():
     ]
     for row in results:
         lines.append(f"| {row['model']} | {row['samples']} | {table_values(row['metrics'])} |")
+    if choices:
+        lines.extend(
+            [
+                "",
+                "## 验证集选取 EMA 权重",
+                "",
+                (
+                    "A 为原始短参考训练，B 为困难样本增强训练。两组分别只按相同 104 对验证样本的语料 WER 选取最低值，"
+                    "并列时取较早的训练步。v4 测试集不参与选取。"
+                ),
+                "",
+                "| 训练组 | EMA 更新步 | 编辑数 | 目标词数 | 验证 WER (%) ↓ | 入选 |",
+                "| --- | ---: | ---: | ---: | ---: | --- |",
+            ]
+        )
+        for letter, arm in zip("AB", AB_ARMS, strict=True):
+            for score in choices[arm]["scores"]:
+                selected = "是" if score["update"] == choices[arm]["update"] else ""
+                lines.append(
+                    f"| {letter} {arm} | {score['update']} | {score['word_errors']} | "
+                    f"{score['reference_words']} | {score['corpus_wer_pct']:.5f} | {selected} |"
+                )
     print("\n".join(lines))
     lines.extend(
         [
@@ -263,18 +388,20 @@ def summarize():
     lines.extend(
         [
             "",
-            "两组使用同一份跨说话人短参考清单，共 200 条。150k 基线沿用已有 v4 评测，已核对配对、权重和生成音频校验值。",
+            "所有模型使用同一份跨说话人短参考清单，共 200 条。150k 基线沿用已有 v4 评测，已核对配对、权重和生成音频校验值。",
             "推理使用 EMA、seed 0、Euler 32 NFE、EPSS、sway −1、文本 CFG 5 和视频 CFG 2。",
             "SPKSIM 对照指定参考录音。EMOSIM 和 AVSync 对照目标音频。WER 按目标转写的语料总编辑数与词数计算。",
         ]
     )
-    atomic_text(OUTPUT / "cross_speaker_short_report.md", "\n".join(lines) + "\n")
+    atomic_text(OUTPUT / f"{report_name}_report.md", "\n".join(lines) + "\n")
+    print(f"Report: {OUTPUT / report_name}_report.md", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("summary")
+    commands.add_parser("select", help="Audit both validation runs and print EMA choices without opening the test set")
     commands.add_parser("infer").add_argument("arm", choices=ARMS)
     metric = commands.add_parser("metric")
     metric.add_argument("arm", choices=ARMS)
@@ -282,12 +409,23 @@ def main():
     args = parser.parse_args()
     if BENCHMARK != "v4":
         parser.error("Set VOXDUB_BENCHMARK=v4")
+    if os.environ.get("VOXDUB_AB_BEST", "0") not in ("0", "1") or (args.command == "select" and not AB_BEST):
+        parser.error("Use VOXDUB_AB_BEST=1 for validation selection or 0 for the final control")
     torch.set_num_threads(1)
-    if args.command == "summary":
-        summarize()
+    choices = select_ema() if AB_BEST else {}
+    if args.command == "select":
+        print(json.dumps(choices, indent=2, allow_nan=False))
+    elif args.command == "summary":
+        summarize(choices)
     elif args.command == "infer":
-        infer(args.arm)
+        if choices:
+            print(f"{args.arm} validation selection: {choices[args.arm]}", flush=True)
+        infer(args.arm, choices.get(args.arm))
     else:
+        if choices:
+            config = json.loads((arm_directory(args.arm) / "run_config.json").read_bytes())
+            if config.get("dev_selection") != choices[args.arm]:
+                raise ValueError("Inference output and current validation selection differ")
         evaluate(args.arm, args.metric)
 
 
