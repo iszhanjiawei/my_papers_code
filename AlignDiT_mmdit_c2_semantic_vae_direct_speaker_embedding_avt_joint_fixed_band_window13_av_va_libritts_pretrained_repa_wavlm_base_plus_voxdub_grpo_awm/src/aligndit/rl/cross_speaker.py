@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import itertools
 import json
 import os
 import tempfile
@@ -244,7 +245,41 @@ def _match(targets, refs, camp, wav, split):
     return pairs
 
 
-def _load(ds, records, cache_root, split, *, build=False):
+def adjacent_repeat(row):
+    """Adjacent repetition of a one- to five-word span in the original transcript."""
+    words = row["text_norm"].split()
+    return any(
+        words[i : i + length] == words[i + length : i + 2 * length]
+        for length in range(1, 6)
+        for i in range(len(words) - 2 * length + 1)
+    )
+
+
+def repeated_bigram(row):
+    words = row["text_norm"].split()
+    return len(set(itertools.pairwise(words))) < len(words) - 1
+
+
+def _check_hard_pool(pairs, records, counts):
+    keys = [p["target_key"] for p in pairs]
+    bins = Counter(min(8, records[k]["num_samples"] // 16000) for k in keys)
+    labels = Counter(p["selection"] for p in pairs)
+    if (
+        len(set(keys)) != len(keys)
+        or bins != {i: TRAIN_PER_BIN for i in range(5, 9)}
+        or dict(labels) != counts
+        or set(labels) - {"ordinary", "repeat", "repeat_bigram", "unstable"}
+        or any(
+            records[p["target_key"]]["split"] != "train"
+            or adjacent_repeat(records[p["target_key"]]) != (p["selection"] == "repeat")
+            or (p["selection"] == "repeat_bigram" and not repeated_bigram(records[p["target_key"]]))
+            for p in pairs
+        )
+    ):
+        raise ValueError("Invalid hard-mined training pool")
+
+
+def _load(ds, records, cache_root, split, *, build=False, hard_counts=None):
     directory = Path(cache_root) / CACHE_NAME
     path = directory / f"{split}.jsonl"
     targets, refs = _pool(records, split)
@@ -261,7 +296,9 @@ def _load(ds, records, cache_root, split, *, build=False):
         _atomic(path, raw)
     raw = path.read_bytes()
     pairs = list(map(json.loads, raw.splitlines()))
-    if [p["target_key"] for p in pairs] != [r["utterance_key"] for r in targets]:
+    if hard_counts is not None and split == "train":
+        _check_hard_pool(pairs, records, hard_counts)
+    elif [p["target_key"] for p in pairs] != [r["utterance_key"] for r in targets]:
         raise ValueError("Incomplete or inconsistent target pool")
     counts = Counter(p["reference_key"] for p in pairs)
     if not counts or max(counts.values()) > (1 if split == "train" else 2):
@@ -318,8 +355,11 @@ def read_cross_splits(config, cache_root: Path):
     summary = json.loads(summary_path.read_bytes())
     if summary["provenance"] != _contract(config.datasets, hashes):
         raise ValueError("Incompatible cross-speaker cache")
-    train, t_raw = _load(config.datasets, records, cache_root, "train")
+    hard = summary.get("hard_mining")
+    train, t_raw = _load(config.datasets, records, cache_root, "train", hard_counts=hard["counts"] if hard else None)
     val, v_raw = _load(config.datasets, records, cache_root, "val")
+    if hard and hashlib.sha256(v_raw).hexdigest() != hard["base_val_sha256"]:
+        raise ValueError("Hard mining changed the frozen validation set")
     digest = _digest(t_raw, v_raw)
     if digest != summary["pairs_sha256"]:
         raise ValueError("Changed cross-speaker pairing manifest")

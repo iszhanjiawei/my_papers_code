@@ -252,7 +252,7 @@ def train(args, source, scorer, pairs, dev, ctc=None):
                 wer_mixed_groups=sum(min(e) == 0 < max(e) for e in edits),
                 wer_perfect_groups=sum(max(e) == 0 for e in edits),
                 wer_untied_groups=sum(min(e) < max(e) for e in edits),
-                repeat_selected=sum(g["selection"] == "repeat" for g in groups),
+                repeat_selected=sum(g["selection"] in ("repeat", "repeat_bigram") for g in groups),
                 unstable_selected=sum(g["selection"] == "unstable" for g in groups),
             )
             total = args.group * len(batch)
