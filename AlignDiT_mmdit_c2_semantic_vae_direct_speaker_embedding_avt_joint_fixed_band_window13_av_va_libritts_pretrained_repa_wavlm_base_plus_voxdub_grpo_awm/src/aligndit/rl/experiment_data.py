@@ -253,8 +253,8 @@ def formal_training_batches(pairs, batch_size, same_conditions, seed):
         epoch += 1
 
 
-def formal_dev_pairs(pairs, count, seed):
-    """Pair both protocols on a fixed, length-stratified and source-diverse dev sample."""
+def formal_dev_pairs(pairs, count, seed, protocols=("s1", "s2")):
+    """Select a fixed, length-stratified and source-diverse dev sample."""
     if not 0 < count <= len(pairs):
         raise ValueError("Formal dev target count exceeds available conditions")
     strata = defaultdict(list)
@@ -280,7 +280,7 @@ def formal_dev_pairs(pairs, count, seed):
         index = min(range(len(rows)), key=lambda i: source_counts[rows[i]["target_key"].split("/")[1]])
         pair = rows.pop(index)
         source_counts[pair["target_key"].split("/")[1]] += 1
-        selected.extend(with_protocol(pair, protocol) for protocol in ("s1", "s2"))
+        selected.extend(with_protocol(pair, protocol) for protocol in protocols)
     return selected
 
 

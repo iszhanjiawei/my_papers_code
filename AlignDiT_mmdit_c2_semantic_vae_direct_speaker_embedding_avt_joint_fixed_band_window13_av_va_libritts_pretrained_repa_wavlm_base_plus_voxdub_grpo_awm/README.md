@@ -2,36 +2,60 @@
 
 本目录是独立的 VoxDub 实验副本。训练使用本地 `src` 中的模型、加载器和独立的 [VoxDub 配置](src/aligndit/config/finetune_voxdub_repa.yaml)。下方上游说明以及目录里早期的 CelebV-Dub 训练和评测记录仅用于追溯。
 
-## VoxDub 150k 的 GRPO/AWM 强化学习后训练
+## VoxDub 150k 的 Cross Speaker Short 强化学习
 
-在本项目根目录运行。两组独立从同一份 150k EMA 初始化，使用相同的目标顺序、采样种子和验证集。Mixed 每步使用 4 条同句和 4 条跨句参考，Cross 每步使用 8 条跨句参考。两组独立保存和恢复，恢复时仅重新执行已停止组的命令。下列命令按本机两张 4090 的编号交叉分配策略和奖励。
+新的训练和验证入口只生成 Setting 2。策略和冻结参考都从 VoxDub 150k EMA 初始化。之前的 Mixed、同视频 Cross、原配对和评测报告保留在独立目录，旧协议可在提交 `10521ed` 复现。
 
-```bash
-mkdir -p logs
-setsid env CUDA_VISIBLE_DEVICES=0,1 PYTHONUNBUFFERED=1 bash scripts/run_grpo_awm.sh >> logs/grpo_awm_voxdub_150k_mixed.log 2>&1 < /dev/null &
-echo "$!" > logs/grpo_awm_voxdub_150k_mixed.pid
+### 训练数据与验证
 
-setsid env CUDA_VISIBLE_DEVICES=0,1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True PYTHONUNBUFFERED=1 \
-  bash scripts/run_grpo_awm.sh --policy-device cuda:1 --reward-device cuda:0 --same-conditions 0 \
-  --output runs/grpo_awm/voxdub_150k_cross >> logs/grpo_awm_voxdub_150k_cross.log 2>&1 < /dev/null &
-echo "$!" > logs/grpo_awm_voxdub_150k_cross.pid
-```
+训练只用 train 内部配对，验证只用 val 内部配对。将 5～9 秒目标与 2～3 秒的另一视频参考配对，保留完整片段及匹配文本。在 16 kHz 采样点、40 Hz 潜变量帧和 25 Hz 视频帧三个尺度上分别要求总长不超过 12 秒，参考占比不超过 30%。排除高度重叠的台词，要求目标与参考的 CAM++ 和 WavLM 说话人余弦都不超过 0.15。训练和验证清单缺少频道标签，声纹筛查也不能保证人工确认的身份互斥。
 
-两个进程启动后，可使用下列命令监控物理 GPU 0 和 1。环境需要 `nvidia-ml-py` 和 TensorBoard。监控每 2 秒采样一次，向 `logs/grpo_awm_gpu_memory.csv` 追加记录，在 TensorBoard 的 `gpu_memory` 下展示两卡的占用、可用显存、采样峰值和利用率。可用显存低于 2 GiB 时在监控日志中记录告警。监控只读显卡状态，两组训练都退出时自动结束，采样间隔内的瞬时峰值可能未记录。
+- train 从 5～6、6～7、7～8、8～9 秒四档各选 2,000 个目标，档内优先分散视频来源。8,000 个参考片段分别只用一次。每步 8 个条件，每条件 4 个候选，1,000 步正好一遍。
+- val 固定使用 104 个目标，来自 7 个视频，64 个参考片段各用 1～2 次。每 250 步保存并验证 EMA，首次验证同时记录 150k 基线。训练时不使用 v4 测试目标和参考。
+- 缓存位于 `runs/grpo_awm/cache/voxdub_cross_speaker_short_v1/`。保留清单、摘要和声纹文件。下面的准备命令在清单存在时只校验和报告，首次构建时需要 GPU。
 
 ```bash
 source env.sh
-setsid env PYTHONPATH=src "${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python" -u -B scripts/monitor_grpo_awm.py >> logs/grpo_awm_gpu_memory.log 2>&1 < /dev/null &
-echo "$!" > logs/grpo_awm_gpu_memory.pid
+PYTHON="${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python"
+export PYTHONPATH=src OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 HF_HUB_OFFLINE=1
+mkdir -p logs
+setsid env CUDA_VISIBLE_DEVICES=0 "$PYTHON" -u -B -m aligndit.rl.cross_speaker > logs/prepare_cross_short.log 2>&1 < /dev/null &
 ```
 
-- 由 [VoxDub 配置](src/aligndit/config/finetune_voxdub_repa.yaml) 的 `ckpts.save_dir/model_150000.pt` 加载 EMA，校验权重 SHA256 和固定带宽配置。在线策略和冻结参考均从同一份 EMA 初始化，重新建立 AdamW 优化器。原监督训练目录保持不变。
-- 两组各训练 1,000 步，种子 666，每步 8 个不同目标，每个目标生成 4 个候选。使用 Euler/EPSS 32 NFE，文本和视频 CFG 分别为 5 和 2，sway 为 −1。解码时仅保留目标片段，并按清单的 `num_samples` 裁切。
-- 训练和验证分别在 VoxDub 80h 的 train 和 val 分区内配对。跨句参考需来自同一视频、时间不重叠、长度 2–10 秒、CAM++ 余弦相似度至少 0.65，并排除相同声纹向量和高度重叠台词。使用种子与完整键的 SHA256 确定唯一参考。声纹相似度是身份筛选依据，未经过人工核验。首次构建后有 51,743 个训练目标和 345 个验证目标，配对及校验值位于 `runs/grpo_awm/cache/voxdub_pairs_v1/`。测试集不参与配对或训练。
-- 文本、音画同步、声纹、情感奖励的权重依次为 2、1、1、1。文本使用英语 Whisper 的 1−WER，同步使用同一嘴部视频配合真实及合成音频的 AV-HuBERT 余弦相似度，声纹比较参考语音，情感比较目标语音。按批次标准差缩放各项后，在每组中计算带符号的相对优势。每个候选重加噪 2 次，优化优势加权的流匹配损失与系数 0.1 的参考速度约束。学习率 1e-6，梯度范数上限 1，EMA 衰减 0.95。
-- 两组分别输出到 `runs/grpo_awm/voxdub_150k_mixed/` 和 `runs/grpo_awm/voxdub_150k_cross/`。每 250 步先原子替换 `checkpoints/model_last.pt`，再做 EMA 验证。首次验证还会计算起始模型的基线。验证固定抽取 256 个目标，每个目标分别用同句和跨句参考生成，并使用相同的采样种子。最终累计步数 151,000，另保留 `checkpoints/model_151000.pt`。两份权重包含模型、EMA 和优化器状态，推理时须保留同目录的 `speaker_training_contract.json`。若在首个存档前中断，将从 150k 重新开始。
-- TensorBoard 服务状态见 `logs/tensorboard_voxdub_awm.json`，日志根目录为 `runs/grpo_awm`，曲线位于各组 `events` 的 `loss/`、`rollout/` 和 `dev/` 下。逐步奖励、种子与优势记录在运行目录下的 `train/`，验证结果在 `dev/`，均为 JSON。
-- 运行 CPU 测试可使用 `PYTHONPATH=src /zjw524/ENTER/envs/aligndit/bin/python -m unittest -v scripts.test_grpo_awm scripts.test_voxdub_pairs`。
+### WER 并列时的文本信号
+
+保留原四项奖励和权重。文本项用 Whisper 的 1−WER，音画项用同一嘴部视频和真实或生成音频的 AV-HuBERT 联合特征相似度，音色对参考，情感对目标。四项权重依次为 2、1、1、1。先按批次标准差缩放，再计算组内相对优势。
+
+只有整组候选的编辑数和目标词数相同时，才对生成的目标段使用冻结的英文 Wav2Vec2 CTC 模型。模型对固定目标文本给出每字符平均对数概率 s。CTC 分数越高，模型认为音频越支持这段文本。它不直接衡量自然度，也不参与正式 WER 计算。
+
+- 令 d 为 s 减去组均值。额外优势为 `weight * d / max(scale, max(abs(d)))`，加在标准化完成后的原优势上，之后不再归一化。默认 `--ctc-weight 0.15 --ctc-scale 0.1` 是初始实验值。每个候选最多调整 ±0.15，组内调整之和为零。
+- 当分数极差小于 0.01，或出现静音、不能可靠编码的数字和符号、CTC 时间步不足时，整组保留原优势。不同 WER 的组也保留原优势。关闭辅助项可用 `--ctc-weight 0`，对照实验需另选输出目录。
+- 使用本机 `${ROOT_PREFIX}/zjw524/cache/ctc_alignment/facebook_wav2vec2_base_960h` 的冻结模型，加载时校验权重、词表和配置。训练日志保留原始 WER、CTC 分数、调整量及最终优势。TensorBoard 的 `rollout/text_tied_fraction` 仍统计原始 WER 并列率，`rollout/ctc/` 下记录实际调整组数、跳过原因、调整均方根与排序反转比例。
+- 使用验证集检查反馈时，每档固定选择 8 个目标，从 150k EMA 生成 4 条候选，再运行四项评分和 CTC。相同波形及中间静音 0.6 秒的对照仅用于诊断。结果在 `runs/grpo_awm/probe_cross_speaker_short/reward_probe.json`。全程不更新参数。
+
+```bash
+# 在上述 Python 环境中依次运行两条命令，第二条也可在 conditions.json 写出后用 --wait 300 等待 WAV。
+setsid env CUDA_VISIBLE_DEVICES=0 "$PYTHON" -u -B scripts/probe_ctc_ties.py > logs/val_probe_150k.log 2>&1 < /dev/null &
+# 上一步完成后运行评分
+setsid env CUDA_VISIBLE_DEVICES=1 "$PYTHON" -u -B scripts/probe_ctc_ties.py --score > logs/val_probe_150k_rewards.log 2>&1 < /dev/null &
+```
+
+### 正式训练与 v4 测试
+
+配对准备完成后，可使用下面的命令启动或恢复。种子 666，Euler/EPSS 32 NFE，文本和视频 CFG 分别为 5 和 2。每候选重加噪两次，参考速度约束系数 0.1，AdamW 学习率 1e-6，梯度范数上限 1，EMA 衰减 0.95。
+
+```bash
+mkdir -p logs
+setsid env CUDA_VISIBLE_DEVICES=0,1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True PYTHONUNBUFFERED=1 \
+  bash scripts/run_grpo_awm.sh >> logs/grpo_awm_voxdub_150k_cross_speaker_short.log 2>&1 < /dev/null &
+echo "$!" > logs/grpo_awm_voxdub_150k_cross_speaker_short.pid
+```
+
+运行目录为 `runs/grpo_awm/voxdub_150k_cross_speaker_short/`。保留 `checkpoints/model_151000.pt` 和 `speaker_training_contract.json`。日志位于 `events/`、`train/` 和 `dev/`。训练脚本启动 TensorBoard，服务状态见 `logs/tensorboard_voxdub_awm.json`。可在训练进程就绪后运行 `scripts/monitor_grpo_awm.py` 记录两卡显存。
+
+训练结束后运行 `bash scripts/run_eval_voxdub_v4.sh cross_speaker_short 0`，四项完整后运行 `bash scripts/run_eval_voxdub_v4.sh summary`。新报告位于工作区的 `voxdub_eval/results_v4/cross_speaker_short_report.md`。v4 仅用于正式评测。
+
+CPU 测试命令为 `PYTHONPATH=src "$PYTHON" -m unittest -v scripts.test_grpo_awm scripts.test_voxdub_pairs scripts.test_cross_speaker scripts.test_ctc_ties`。
 
 ## 四卡监督训练
 

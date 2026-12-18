@@ -1,4 +1,4 @@
-"""Record per-GPU memory while either VoxDub AWM policy is running."""
+"""Record per-GPU memory while the cross-speaker AWM policy is running."""
 
 import csv
 import fcntl
@@ -28,19 +28,19 @@ def active(arm):
 def monitor(log, writer):
     rows = csv.writer(log)
     if log.tell() == 0:
-        rows.writerow(["unix_seconds", "gpu", "used_mib", "free_mib", "util_pct", "mixed_alive", "cross_alive"])
+        rows.writerow(["unix_seconds", "gpu", "used_mib", "free_mib", "util_pct", "cross_short_alive"])
     devices = [nv.nvmlDeviceGetHandleByIndex(index) for index in (0, 1)]
     previous = None
     low_memory = set()
     peaks = [0.0, 0.0]
     minimum = [float("inf"), float("inf")]
     while True:
-        running = active("mixed"), active("cross")
+        running = active("cross_speaker_short")
         now = int(time.time())
         if running != previous:
-            print(f"{now} Mixed running={running[0]}, Cross running={running[1]}", flush=True)
+            print(f"{now} Cross Speaker Short running={running}", flush=True)
             previous = running
-        if not any(running):
+        if not running:
             return
         values = []
         for index, device in enumerate(devices):
@@ -49,7 +49,7 @@ def monitor(log, writer):
             util = nv.nvmlDeviceGetUtilizationRates(device).gpu
             peaks[index] = max(peaks[index], used)
             minimum[index] = min(minimum[index], free)
-            rows.writerow([now, index, used, free, util, *map(int, running)])
+            rows.writerow([now, index, used, free, util, int(running)])
             metrics = {
                 "used_mib": used,
                 "free_mib": free,
@@ -72,11 +72,11 @@ def monitor(log, writer):
 
 def main():
     LOGS.mkdir(exist_ok=True)
-    with (LOGS / "grpo_awm_gpu_memory.csv").open("a", newline="") as log:
+    with (LOGS / "grpo_awm_cross_short_gpu_memory.csv").open("a", newline="") as log:
         fcntl.flock(log, fcntl.LOCK_EX | fcntl.LOCK_NB)
         nv.nvmlInit()
         try:
-            writer = EventFileWriter(str(PROJECT / "runs/grpo_awm/gpu_memory"), flush_secs=5)
+            writer = EventFileWriter(str(PROJECT / "runs/grpo_awm/cross_short_gpu_memory"), flush_secs=5)
             try:
                 monitor(log, writer)
             finally:

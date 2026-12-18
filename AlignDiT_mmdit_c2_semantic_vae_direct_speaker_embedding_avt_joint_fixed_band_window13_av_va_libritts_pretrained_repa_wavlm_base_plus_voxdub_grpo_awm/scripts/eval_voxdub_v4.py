@@ -35,7 +35,7 @@ from metrics import check_results, run_metric
 SETTING = "setting2"
 UPDATE = 151000
 METRICS = ("sim", "wer", "emosim", "avsync")
-ARMS = ("mixed", "cross")
+ARMS = ("cross_speaker_short",)
 
 
 def arm_directory(arm):
@@ -186,7 +186,9 @@ def summarize():
     baseline = OUTPUT / "mmdit_150k" / SETTING
     results = []
     paths = [("VoxDub 150k EMA", baseline, source_checkpoint(), 150000)]
-    paths.extend((f"{arm.title()} 151k EMA", arm_directory(arm), arm_checkpoint(arm), UPDATE) for arm in ARMS)
+    paths.extend(
+        (f"{arm.replace('_', ' ').title()} 151k EMA", arm_directory(arm), arm_checkpoint(arm), UPDATE) for arm in ARMS
+    )
     reference = json.loads((baseline / "run_config.json").read_text())
     if reference["checkpoint_sha256"] != CHECKPOINT_SHA256:
         raise ValueError("VoxDub baseline must be the RL initialization checkpoint")
@@ -227,7 +229,7 @@ def summarize():
         )
 
     save_json(
-        OUTPUT / "grpo_awm_summary.json",
+        OUTPUT / "cross_speaker_short_summary.json",
         {
             "test_set": str(TEST),
             "setting": SETTING,
@@ -261,12 +263,12 @@ def summarize():
     lines.extend(
         [
             "",
-            "三组使用同一份跨说话人短参考清单，共 200 条。150k 基线沿用已有 v4 评测，已核对配对、权重和生成音频校验值。",
+            "两组使用同一份跨说话人短参考清单，共 200 条。150k 基线沿用已有 v4 评测，已核对配对、权重和生成音频校验值。",
             "推理使用 EMA、seed 0、Euler 32 NFE、EPSS、sway −1、文本 CFG 5 和视频 CFG 2。",
             "SPKSIM 对照指定参考录音。EMOSIM 和 AVSync 对照目标音频。WER 按目标转写的语料总编辑数与词数计算。",
         ]
     )
-    atomic_text(OUTPUT / "grpo_awm_report.md", "\n".join(lines) + "\n")
+    atomic_text(OUTPUT / "cross_speaker_short_report.md", "\n".join(lines) + "\n")
 
 
 def main():

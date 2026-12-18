@@ -16,11 +16,12 @@ from pathlib import Path
 import torch
 from torch.utils.tensorboard import SummaryWriter
 
+from aligndit.rl import ctc_ties
+from aligndit.rl.cross_speaker import read_cross_splits
 from aligndit.rl.experiment_data import (
     REWARDS,
     formal_dev_pairs,
     formal_training_batches,
-    read_splits,
     relative_advantages,
     seed_for,
 )
@@ -54,10 +55,10 @@ def score_candidate(scorer, condition, wave, index, seed):
     return {"candidate": index, "seed": seed, "silent": silent, "reward": reward, "wer": counts}
 
 
-def generate(source, scorer, pair, count, seeds, nfe, pool):
+def generate(source, scorer, pair, count, seeds, nfe, pool, ctc=None):
     """Overlap one serial reward worker with the policy GPU. Preserve candidate order."""
     condition = source.condition(pair)
-    jobs, endpoints = [], []
+    jobs, endpoints, waves = [], [], []
     for i in range(count):
         seed = seed_for(*seeds, pair["target_key"], i)
         endpoint, wave = source.rollout(condition, seed, nfe=nfe)
@@ -67,6 +68,8 @@ def generate(source, scorer, pair, count, seeds, nfe, pool):
         if any(torch.equal(previous, endpoint) for previous in endpoints):
             raise RuntimeError(f"Identical endpoints for distinct initial noise at {pair['target_key']}/{i}")
         endpoints.append(endpoint)
+        if ctc is not None:
+            waves.append(wave)
         jobs.append(pool.submit(score_candidate, scorer, condition, wave, i, seed))
     group = {
         "target_key": pair["target_key"],
@@ -74,6 +77,8 @@ def generate(source, scorer, pair, count, seeds, nfe, pool):
         "protocol": pair["protocol"],
         "candidates": [job.result() for job in jobs],
     }
+    if ctc is not None:
+        ctc_ties.score_ties(group, waves, condition.target_text, ctc)
     return condition, endpoints, group
 
 
@@ -102,7 +107,10 @@ def evaluate_dev(args, source, scorer, dev, step, writer, ema, pool):
                 print(f"dev EMA step={step} conditions={len(records)}/{len(dev)}", flush=True)
     finally:
         source.model = online
-    metrics = {protocol: dev_metrics([g for g in records if g["protocol"] == protocol]) for protocol in ("s1", "s2")}
+    metrics = {
+        protocol: dev_metrics([g for g in records if g["protocol"] == protocol])
+        for protocol in sorted({g["protocol"] for g in records})
+    }
     atomic_json(
         path,
         {"rl_step": step, "policy": "ema", "records": records, "sampling_seed": args.seed, "protocol_metrics": metrics},
@@ -192,7 +200,7 @@ def restore(output, model, ema, optimizer, total_steps):
     return step
 
 
-def train(args, source, scorer, pairs, dev):
+def train(args, source, scorer, pairs, dev, ctc=None):
     # Clone before restoring so regularization always compares to the original 150k EMA.
     reference = copy.deepcopy(source.model).eval().requires_grad_(False)
     ema = copy.deepcopy(reference).cpu()
@@ -221,7 +229,7 @@ def train(args, source, scorer, pairs, dev):
             groups, inputs = [], []
             for pair in batch:
                 condition, endpoints, group = generate(
-                    source, scorer, pair, args.group, (args.seed, "train", step), args.nfe, pool
+                    source, scorer, pair, args.group, (args.seed, "train", step), args.nfe, pool, ctc
                 )
                 groups.append(group)
                 inputs.append((condition, endpoints))
@@ -229,6 +237,9 @@ def train(args, source, scorer, pairs, dev):
                     print(f"step={step} scored {len(groups)}/{len(batch)} conditions", flush=True)
             rollout_seconds = time.monotonic() - began
             advantages, _, stats = relative_advantages(matrix(groups), args.weights)
+            if ctc is not None:
+                advantages, tie_stats = ctc_ties.apply_ties(advantages, groups, args.ctc_weight, args.ctc_scale)
+                stats.update(tie_stats)
             total = args.group * len(batch)
             optimizer.zero_grad(set_to_none=True)
             means = {"policy": 0.0, "fm": 0.0, "reference_velocity": 0.0}
@@ -283,13 +294,13 @@ def train(args, source, scorer, pairs, dev):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data-root", type=Path, default=Path(os.environ.get("ROOT_PREFIX", "") + "/zjw524/projects/data"))
-    p.add_argument("--output", type=Path, default=Path("runs/grpo_awm/voxdub_150k_mixed"))
+    p.add_argument("--output", type=Path, default=Path("runs/grpo_awm/voxdub_150k_cross_speaker_short"))
     p.add_argument("--cache-root", type=Path, default=Path("runs/grpo_awm/cache"))
     p.add_argument("--policy-device", default="cuda:0")
     p.add_argument("--reward-device", default="cuda:1")
     p.add_argument("--seed", type=int, default=666)
     p.add_argument(
-        "--same-conditions", type=int, default=4, help="Same-utterance conditions per batch, 0 for all cross"
+        "--same-conditions", type=int, choices=[0], default=0, help="Only cross-speaker prompts are supported"
     )
     p.add_argument("--batch-conditions", type=int, default=8)
     p.add_argument("--group", type=int, default=4)
@@ -297,14 +308,29 @@ def main():
     p.add_argument("--nfe", type=int, default=32)
     p.add_argument("--steps", type=int, default=1000)
     p.add_argument("--eval-every", type=int, default=250)
-    p.add_argument("--dev-conditions", type=int, default=256)
+    p.add_argument("--dev-conditions", type=int, default=104)
     p.add_argument("--lr", type=float, default=1e-6)
     p.add_argument("--beta", type=float, default=0.1)
     p.add_argument("--ema-decay", type=float, default=0.95)
     p.add_argument("--weights", type=float, nargs=4, default=[2.0, 1.0, 1.0, 1.0], metavar=REWARDS)
+    p.add_argument(
+        "--ctc-weight",
+        type=float,
+        default=ctc_ties.DEFAULT_WEIGHT,
+        help="Max absolute tie adjustment, 0 for the WER-only text control",
+    )
+    p.add_argument("--ctc-scale", type=float, default=ctc_ties.DEFAULT_SCALE)
+    p.add_argument(
+        "--ctc-dir",
+        type=Path,
+        default=Path(os.environ.get("ROOT_PREFIX", "") + "/zjw524/cache/ctc_alignment/facebook_wav2vec2_base_960h"),
+    )
     args = p.parse_args()
-    if not 0 <= args.same_conditions <= args.batch_conditions:
-        p.error("--same-conditions must fit the condition batch")
+    if not 0 <= args.ctc_weight <= 1 or not math.isfinite(args.ctc_scale) or args.ctc_scale <= 0:
+        p.error("Invalid CTC tie adjustment")
+    if args.ctc_weight and not args.weights[0]:
+        p.error("Set --ctc-weight 0 when disabling text reward")
+    args.ctc_dir = args.ctc_dir.resolve()
     if (
         args.group < 2
         or args.eval_every < 0
@@ -337,15 +363,19 @@ def run(args):
     from aligndit.script.eval.infer_celebvdub_semantic_vae_s1 import load_composed_config
 
     cfg = load_composed_config(CONFIG_PATH)
-    pairs, dev, records, pair_sha256 = read_splits(cfg, args.cache_root)
-    dev_sample = formal_dev_pairs(dev, min(len(dev), args.dev_conditions), args.seed)
+    pairs, dev, records, pair_sha256 = read_cross_splits(cfg, args.cache_root)
+    dev_sample = formal_dev_pairs(dev, min(len(dev), args.dev_conditions), args.seed, protocols=("s2",))
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     config.update(
         pair_manifest_sha256=pair_sha256,
         rl_train=len(pairs),
         rl_dev=len(dev),
         reward_order=list(REWARDS),
-        dev_targets=len(dev_sample) // 2,
+        dev_targets=len(dev_sample),
+        protocol="cross_speaker_short",
+        ctc_files=ctc_ties.FILES if args.ctc_weight else {},
+        ctc_min_spread=ctc_ties.MIN_SPREAD,
+        ctc_policy="bounded_after_normalization_on_full_wer_ties" if args.ctc_weight else "off",
         normalization="batch",
         objective="signed",
         save_every=SAVE_EVERY,
@@ -359,6 +389,8 @@ def run(args):
         "train_awm.py",
         "awm_model.py",
         "experiment_data.py",
+        "ctc_ties.py",
+        "cross_speaker.py",
         "rewards.py",
         "reward_worker.py",
         "../script/eval/infer_celebvdub_semantic_vae_s1.py",
@@ -389,7 +421,8 @@ def run(args):
     ensure_checkpoint_contract(args.output / "checkpoints")
     scorer = RewardScorer(args.data_root, args.cache_root, torch.device(args.reward_device))
     try:
-        train(args, source, scorer, pairs, dev_sample)
+        ctc = ctc_ties.FrozenCTC(args.ctc_dir, args.reward_device) if args.ctc_weight else None
+        train(args, source, scorer, pairs, dev_sample, ctc)
     finally:
         scorer.close()
 

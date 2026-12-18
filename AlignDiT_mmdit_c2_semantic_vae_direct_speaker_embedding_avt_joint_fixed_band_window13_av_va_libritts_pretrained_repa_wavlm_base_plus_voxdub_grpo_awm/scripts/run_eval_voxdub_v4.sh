@@ -12,8 +12,8 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 if [[ "${1:-}" == summary ]]; then
     exec "$prefix/bin/python" -u -B scripts/eval_voxdub_v4.py summary
 fi
-arm="${1:?Expected mixed, cross, or summary}"
-case "$arm" in mixed|cross) ;; *) exit 2 ;; esac
+arm="${1:?Expected cross_speaker_short or summary}"
+case "$arm" in cross_speaker_short) ;; *) exit 2 ;; esac
 export CUDA_VISIBLE_DEVICES="${2:?Supply the physical GPU index}"
 mkdir -p logs
 exec 9>"logs/eval_voxdub_v4_${arm}.lock"

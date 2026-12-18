@@ -1,4 +1,4 @@
-"""Same- and cross-utterance ODE rollouts and endpoint matching for VoxDub AlignDiT."""
+"""Cross-speaker short-prompt ODE rollouts and endpoint matching for VoxDub AlignDiT."""
 
 from __future__ import annotations
 
@@ -82,21 +82,14 @@ class AWMSource:
         self.records = records
 
     def condition(self, pair: dict) -> DubbingCondition:
-        """Match voxdub_eval/mmdit.py for both same- and cross-utterance references."""
+        """Use only independently screened, same-split cross-speaker short prompts."""
+        from aligndit.rl.cross_speaker import validate_cross_pair
+
         target = self.records[pair["target_key"]]
         reference = self.records[pair["reference_key"]]
-        protocol = pair.get("protocol", "s2")
-        same = target["utterance_key"] == reference["utterance_key"]
-        if (
-            protocol not in ("s1", "s2")
-            or same != (protocol == "s1")
-            or target["split"] not in ("train", "val")
-            or target["split"] != reference["split"]
-            or target["video_id"] != reference["video_id"]
-        ):
-            raise ValueError(
-                f"Invalid {protocol} conditioning pair: {target['utterance_key']}, {reference['utterance_key']}"
-            )
+        if pair.get("protocol", "s2") != "s2":
+            raise ValueError("Cross Speaker Short requires Setting 2")
+        validate_cross_pair(target, reference, pair)
         # CAM++ mirrors the logical {split}/{video}/{segment} key. Media uses
         # a separate media/{split}/audio/{video}/{segment} layout.
         speaker = load_speaker_embedding(reference["audio_relative_path"], self.cache / "camp", audio_root=".")
@@ -115,6 +108,8 @@ class AWMSource:
             raise ValueError(f"Invalid 40-Hz alignment for {target['utterance_key']}")
         text = model_text(reference["text"], target["text"])
         prompt, full_video, prompt_frames, target_frames, _ = geometry(latent, video, text, self.mean, self.std)
+        if len(full_video) > 480:
+            raise ValueError("Text extension exceeds the 12 s policy context")
         return DubbingCondition(
             target_key=target["utterance_key"],
             reference_key=reference["utterance_key"],
@@ -178,7 +173,7 @@ class AWMSource:
     def loss(self, endpoint, condition: DubbingCondition, reference, seed: int, k: int):
         if k < 1:
             raise ValueError("k must be positive")
-        # geometry() includes any text-extension tail in both protocols.
+        # geometry() includes any text-extension tail in the sampling context.
         length = condition.video.shape[1]
         if endpoint.shape != (1, length, LATENT_DIM):
             raise ValueError(f"Expected [1,{length},{LATENT_DIM}] endpoint, got {tuple(endpoint.shape)}")
