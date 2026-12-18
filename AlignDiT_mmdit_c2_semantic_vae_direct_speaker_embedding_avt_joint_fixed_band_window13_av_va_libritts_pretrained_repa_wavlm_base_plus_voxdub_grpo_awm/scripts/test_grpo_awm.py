@@ -166,10 +166,13 @@ class TrainingLoopTests(unittest.TestCase):
                 beta=0.1,
                 ema_decay=0.95,
                 eval_every=2,
+                keep_eval_weights=True,
             )
             train(args, ToySource(), ToyScorer(), pairs, dev)
             final = output / "checkpoints/model_150003.pt"
             expected = torch.load(final, weights_only=True)
+            retained = output / "checkpoints/model_150002.pt"
+            self.assertEqual(torch.load(retained, weights_only=True)["update"], 150002)
             step_path = output / "train/step_000003.json"
             groups = json.loads(step_path.read_text())["groups"]
             final.unlink()
@@ -184,6 +187,8 @@ class TrainingLoopTests(unittest.TestCase):
                     self.assertEqual(same["target_key"], cross["target_key"])
                     self.assertEqual(same["candidates"][0]["seed"], cross["candidates"][0]["seed"])
             events = EventAccumulator(str(output / "events")).Reload()
+            for key in ("wer_mixed_groups", "wer_untied_groups", "wer_perfect_groups"):
+                self.assertEqual(events.Scalars("rollout/" + key)[-1].step, 3)
             for key in ("total", "policy", "fm", "reference_velocity"):
                 self.assertEqual(events.Scalars("loss/" + key)[-1].step, 3)
 

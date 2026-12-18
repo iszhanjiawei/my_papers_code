@@ -209,6 +209,12 @@ def train(args, source, scorer, pairs, dev, ctc=None):
     start = restore(args.output, source.model, ema, optimizer, args.steps)
 
     def evaluate_saved(step):
+        if getattr(args, "keep_eval_weights", False) and step < args.steps:
+            # model_last is atomically replaced at the next save. Retain the evaluated EMA by hard link.
+            folder = args.output / "checkpoints"
+            snapshot = folder / f"model_{BASE_UPDATE + step}.pt"
+            if not snapshot.exists():
+                publish_final(folder / "model_last.pt", snapshot)
         if not (args.output / "dev/step_000000.json").exists():
             evaluate_dev(args, source, scorer, dev, 0, writer, reference, pool)
         if not (args.output / "dev" / f"step_{step:06d}.json").exists():
@@ -231,6 +237,7 @@ def train(args, source, scorer, pairs, dev, ctc=None):
                 condition, endpoints, group = generate(
                     source, scorer, pair, args.group, (args.seed, "train", step), args.nfe, pool, ctc
                 )
+                group["selection"] = pair.get("selection", "unfiltered")
                 groups.append(group)
                 inputs.append((condition, endpoints))
                 if step == start + 1:
@@ -240,6 +247,14 @@ def train(args, source, scorer, pairs, dev, ctc=None):
             if ctc is not None:
                 advantages, tie_stats = ctc_ties.apply_ties(advantages, groups, args.ctc_weight, args.ctc_scale)
                 stats.update(tie_stats)
+            edits = [[c["wer"]["edits"] for c in g["candidates"]] for g in groups]
+            stats.update(
+                wer_mixed_groups=sum(min(e) == 0 < max(e) for e in edits),
+                wer_perfect_groups=sum(max(e) == 0 for e in edits),
+                wer_untied_groups=sum(min(e) < max(e) for e in edits),
+                repeat_selected=sum(g["selection"] == "repeat" for g in groups),
+                unstable_selected=sum(g["selection"] == "unstable" for g in groups),
+            )
             total = args.group * len(batch)
             optimizer.zero_grad(set_to_none=True)
             means = {"policy": 0.0, "fm": 0.0, "reference_velocity": 0.0}
@@ -307,6 +322,7 @@ def main():
     p.add_argument("--mc", type=int, default=2)
     p.add_argument("--nfe", type=int, default=32)
     p.add_argument("--steps", type=int, default=1000)
+    p.add_argument("--keep-eval-weights", action="store_true", help="Retain each evaluated RL snapshot")
     p.add_argument("--eval-every", type=int, default=250)
     p.add_argument("--dev-conditions", type=int, default=104)
     p.add_argument("--lr", type=float, default=1e-6)
@@ -326,6 +342,8 @@ def main():
         default=Path(os.environ.get("ROOT_PREFIX", "") + "/zjw524/cache/ctc_alignment/facebook_wav2vec2_base_960h"),
     )
     args = p.parse_args()
+    if args.keep_eval_weights and (not args.eval_every or args.eval_every % SAVE_EVERY):
+        p.error("--keep-eval-weights requires validation on checkpoint boundaries")
     if not 0 <= args.ctc_weight <= 1 or not math.isfinite(args.ctc_scale) or args.ctc_scale <= 0:
         p.error("Invalid CTC tie adjustment")
     if args.ctc_weight and not args.weights[0]:
