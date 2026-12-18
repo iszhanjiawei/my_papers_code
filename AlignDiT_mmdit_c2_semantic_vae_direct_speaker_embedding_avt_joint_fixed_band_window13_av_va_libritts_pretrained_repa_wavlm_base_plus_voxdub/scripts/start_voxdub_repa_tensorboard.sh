@@ -5,15 +5,10 @@ source "$project_root/env.sh"
 cd "$project_root"
 python_bin="${PYTHON_BIN:-${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python}"
 logdir="$project_root/runs"
-service="tensorboard_voxdub_repa"
-if [[ "${1:-}" == "--grpo-awm" ]]; then
-    logdir="$logdir/grpo_awm"
-    service="tensorboard_voxdub_awm"
-fi
 mkdir -p "$logdir" "$project_root/logs"
 # Reuse only the exact live service previously started for this snapshot.
 # This lets preparation expose the port before training creates event files.
-existing_service="$("$python_bin" - "$project_root/logs/${service}.json" "$logdir" <<'PY'
+existing_service="$("$python_bin" - "$project_root/logs/tensorboard_voxdub_repa.json" "$logdir" <<'PY'
 import json, os, sys, urllib.request
 from pathlib import Path
 try:
@@ -37,7 +32,7 @@ except (OSError, ValueError, KeyError, IndexError):
 PY
 )"
 if [[ -n "$existing_service" ]]; then
-    printf 'Reusing verified VoxDub TensorBoard: %s\n' "$existing_service"
+    printf 'Reusing verified VoxDub REPA TensorBoard: %s\n' "$existing_service"
     exit 0
 fi
 # A requested port must be free; otherwise select the first free port >=6030.
@@ -59,9 +54,9 @@ PY
 )"
 setsid "$python_bin" -u -m tensorboard.main \
     --logdir "$logdir" --host 0.0.0.0 --port "$port" \
-    > "$project_root/logs/${service}_${port}.log" 2>&1 < /dev/null &
+    > "$project_root/logs/tensorboard_voxdub_repa_${port}.log" 2>&1 < /dev/null &
 tb_pid=$!
-"$python_bin" - "$tb_pid" "$port" "$logdir" "$project_root/logs/${service}.json" <<'PY'
+"$python_bin" - "$tb_pid" "$port" "$logdir" "$project_root/logs/tensorboard_voxdub_repa.json" <<'PY'
 import json, os, sys, time, urllib.request
 from pathlib import Path
 pid, port, logdir, report = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], Path(sys.argv[4])
@@ -75,7 +70,7 @@ for _ in range(60):
     except OSError:
         time.sleep(0.5)
 else:
-    raise SystemExit(f'TensorBoard HTTP startup failed; inspect {Path(sys.argv[4]).with_suffix("")}_{port}.log')
+    raise SystemExit(f'TensorBoard HTTP startup failed; inspect logs/tensorboard_voxdub_repa_{port}.log')
 state = {'pid': pid, 'port': port, 'logdir': logdir, 'local_url': url}
 report.write_text(json.dumps(state, indent=2) + '\n')
 print(json.dumps(state, ensure_ascii=False))
