@@ -7,7 +7,19 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import torch
-from mine_unstable import GROUP, candidates, grade, resume, rollout_group, select
+from mine_unstable import (
+    GROUP,
+    candidates,
+    grade,
+    next_pass,
+    ordered_jobs,
+    resume,
+    rollout_group,
+    rollout_seed,
+    save_status,
+    select,
+    verify_contract,
+)
 
 
 class FakeSource:
@@ -43,11 +55,66 @@ class MiningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             grade(0, [0, 1], 10)
 
-    def test_unique_refs_and_fallback(self):
-        rows = [{"reference_key": k, "tier": t} for k, t in [("a", "C"), ("a", "A"), ("b", "C"), ("c", "B")]]
+    def test_no_fallback_to_wrong_groups(self):
+        rows = [
+            {"reference_key": k, "target_key": k + t, "tier": t}
+            for k, t in [("a", "C"), ("a", "A"), ("b", "C"), ("c", "B")]
+        ]
         self.assertEqual(select(rows, 3, False), [rows[1], rows[3]])
-        self.assertEqual(select(rows, 3, True), [rows[1], rows[3], rows[2]])
+        self.assertEqual(select(rows, 3, True), [rows[1], rows[3]])
         self.assertEqual(select(rows, 1, True), [rows[1]])
+
+    def test_migrate_quota_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "protocol.json"
+            old = {"quota": 800, "seed": 666}
+            verify_contract(path, old)
+            with self.assertRaises(ValueError):
+                verify_contract(path, {"quota": 1600, "seed": 667})
+            updated = dict(old, quota=1600)
+            verify_contract(path, updated)
+            self.assertEqual(json.loads(path.read_bytes()), updated)
+            self.assertEqual(json.loads(path.with_name("protocol.800.json").read_bytes()), old)
+
+    def test_resume_repeat_only_eligible_without_counting_duplicates(self):
+        pairs = [{"target_key": str(i), "reference_key": str(i + 10)} for i in range(4)]
+        rows = [
+            dict(
+                p, seed=rollout_seed(p), words=10, gt_edits=int(i == 3), edits=edits, tier=grade(int(i == 3), edits, 10)
+            )
+            for i, (p, edits) in enumerate(zip(pairs, ([0, 1, 0, 1], [0] * 4, [1, 1, 1, 2], []), strict=True))
+        ]
+        used = {"10"}
+        self.assertEqual(next_pass(pairs, rows[:1], used), [(p, 0, None) for p in pairs[1:]])
+        self.assertEqual(next_pass(pairs, rows, used), [(p, 1, 10) for p in pairs[1:3]])
+        retried = dict(rows[1], attempt=1, seed=rollout_seed(pairs[1], 1), edits=[1, 0, 0, 0], tier="A")
+        self.assertNotEqual(retried["seed"], rows[1]["seed"])
+        rows.append(retried)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            path = out / "scores.jsonl"
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            self.assertEqual(resume(path, pairs), rows)
+            save_status(out, rows, 3, len(pairs))
+            status = json.loads((out / "summary.json").read_bytes())
+            self.assertEqual((status["unique_processed"], status["retry_groups"], status["selected"]), (4, 1, 2))
+            self.assertFalse(status["finished"])
+            path.write_text(path.read_text() + json.dumps(retried) + "\n")
+            with self.assertRaises(ValueError):
+                resume(path, pairs)
+
+    def test_two_workers_do_not_claim_same_reference(self):
+        def submit(fn, p, attempt, words):
+            return SimpleNamespace(result=lambda: dict(p, tier="A"))
+
+        workers = [SimpleNamespace(submit=submit) for _ in range(2)]
+        tasks = [
+            ({"target_key": str(i), "reference_key": k}, 0, None) for i, k in enumerate(["a", "b", "a", "c", "b", "d"])
+        ]
+        used = set()
+        records = list(ordered_jobs(tasks, workers, used))
+        self.assertEqual([r["tier"] for r in records], ["A", "A", "used_reference", "A", "used_reference", "A"])
+        self.assertEqual(used, set("abcd"))
 
     def test_batched_fresh_noise(self):
         cond = SimpleNamespace(
@@ -99,8 +166,8 @@ class MiningTests(unittest.TestCase):
     def test_partial_resume(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scores.jsonl"
-            pair = {"target_key": "train/t/s"}
-            row = dict(pair, gt_edits=0, edits=[0, 1, 0, 0], words=10, tier="A")
+            pair = {"target_key": "train/t/s", "reference_key": "train/r/s"}
+            row = dict(pair, seed=rollout_seed(pair), gt_edits=0, edits=[0, 1, 0, 0], words=10, tier="A")
             path.write_text(json.dumps(row) + "\n{")
             self.assertEqual(resume(path, [pair]), [row])
             self.assertTrue(path.read_text().endswith("\n"))

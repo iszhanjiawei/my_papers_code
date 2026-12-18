@@ -1,6 +1,6 @@
 """Screen unseen train pairs with the 150k EMA and the training Whisper scorer.
 
-Use CUDA_VISIBLE_DEVICES to choose one GPU for both networks. Start with
+Use --workers 2 for one policy and ASR worker per visible GPU. Start with
 --limit 8 --verify-batch, then drop both flags to resume. Only a complete
 summary.json (finished=true) is suitable for building the treatment cache.
 """
@@ -10,10 +10,13 @@ import fcntl
 import hashlib
 import itertools
 import json
+import multiprocessing
 import os
 import tempfile
 import time
-from collections import Counter
+from collections import Counter, deque
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -105,7 +108,13 @@ def rollout_group(source, cond, seed, verify=False):
     return [source.decode(ep, cond) for ep in endpoints.split(1)]
 
 
-def screen(source, scorer, p, folder, verify):
+def rollout_seed(pair, attempt=0):
+    """Keep existing first-pass seeds bit-for-bit, using fresh noise on retries only."""
+    parts = (SEED, "mine-rollout", pair["target_key"], pair["reference_key"])
+    return seed_for(*parts, "retry", attempt) if attempt else seed_for(*parts)
+
+
+def screen(source, scorer, p, folder, verify, attempt=0, known_words=None):
     import torchaudio
 
     from aligndit.rl.reward_worker import CorpusEvaluators
@@ -118,8 +127,8 @@ def screen(source, scorer, p, folder, verify):
     def transcribe(wav):
         return CorpusEvaluators.transcribe(scorer, wav, target["text"])[1]
 
-    gt = transcribe(path)
-    seed = seed_for(SEED, "mine-rollout", p["target_key"], p["reference_key"])
+    gt = transcribe(path) if not attempt else {"words": known_words, "edits": 0}
+    seed = rollout_seed(p, attempt)
     edits = []
     if gt["edits"] == 0:
         waves = rollout_group(source, source.condition(p), seed, verify)
@@ -136,34 +145,46 @@ def screen(source, scorer, p, folder, verify):
                 raise ValueError("Inconsistent word count")
             edits.append(counts["edits"])
     return dict(
-        p, seed=seed, words=gt["words"], gt_edits=gt["edits"], edits=edits, tier=grade(gt["edits"], edits, gt["words"])
+        p,
+        attempt=attempt,
+        seed=seed,
+        words=gt["words"],
+        gt_edits=gt["edits"],
+        edits=edits,
+        tier=grade(gt["edits"], edits, gt["words"]),
     )
 
 
 def select(rows, quota, exhausted):
-    """Admit tier C only after checking all available targets. Retain one use of each reference."""
+    """Require mixed correctness within a group. Exhausting the pool never relaxes the gate."""
     selected = {}
-    for tier in "ABC" if exhausted else "AB":
+    targets = set()
+    for tier in "AB":
         for row in rows:
-            if row["tier"] == tier:
-                selected.setdefault(row["reference_key"], row)
+            if row["tier"] == tier and row["reference_key"] not in selected and row["target_key"] not in targets:
+                selected[row["reference_key"]] = row
+                targets.add(row["target_key"])
                 if len(selected) == quota:
                     return list(selected.values())
     return list(selected.values())
 
 
 def save_status(out, rows, quota, total):
-    exhausted = len(rows) == total
+    unique = len({r["target_key"] for r in rows})
+    exhausted = unique == total
     chosen = select(rows, quota, exhausted)
     summary = {
         "pool": total,
         "processed": len(rows),
+        "unique_processed": unique,
+        "retry_groups": len(rows) - unique,
+        "workers_used": dict(Counter(str(r.get("gpu", "original")) for r in rows if "seed" in r)),
         "counts": dict(Counter(r["tier"] for r in rows)),
         "quota": quota,
         "selected": len(chosen),
         "selected_counts": dict(Counter(r["tier"] for r in chosen)),
         "shortfall": quota - len(chosen),
-        "finished": exhausted or len(chosen) == quota,
+        "finished": len(chosen) == quota,
     }
     _atomic(out / "selected.jsonl", b"".join((json.dumps(r, allow_nan=False) + "\n").encode() for r in chosen))
     _atomic(out / "summary.json", (json.dumps(summary, indent=2) + "\n").encode())
@@ -172,6 +193,9 @@ def save_status(out, rows, quota, total):
 
 def resume(path, pairs):
     rows = []
+    used = set()
+    latest = {}
+    inventory = {p["target_key"]: p for p in pairs}
     if path.exists():
         raw = path.read_bytes()
         if raw and not raw.endswith(b"\n"):
@@ -179,17 +203,128 @@ def resume(path, pairs):
             _atomic(path, raw)
         for line in raw.splitlines():
             row = json.loads(line)
-            p = pairs[len(rows)]
+            key = row["target_key"]
+            ref = row["reference_key"]
+            attempt = row.get("attempt", 0)
+            p = pairs[len(rows)] if len(rows) < len(pairs) else inventory[key]
             if any(row[k] != v for k, v in p.items()):
                 raise ValueError("Changed mining order")
-            if row["tier"] != "used_reference" and grade(row["gt_edits"], row["edits"], row["words"]) != row["tier"]:
-                raise ValueError("Inconsistent mining result")
+            previous = latest.get(key)
+            if previous is None:
+                if type(attempt) is not int or attempt != 0:
+                    raise ValueError("Initial record requires attempt zero")
+            elif (
+                type(attempt) is not int
+                or attempt != previous.get("attempt", 0) + 1
+                or previous["tier"] not in ("tie", "C")
+                or len(rows) < len(pairs)
+                or row["tier"] != "used_reference"
+                and (row["gt_edits"] != 0 or row["words"] != previous["words"])
+            ):
+                raise ValueError("Inconsistent retry")
+            if (ref in used) != (row["tier"] == "used_reference"):
+                raise ValueError("Reference reuse or spurious skip")
+            if row["tier"] != "used_reference":
+                if (
+                    rollout_seed(row, attempt) != row["seed"]
+                    or grade(row["gt_edits"], row["edits"], row["words"]) != row["tier"]
+                ):
+                    raise ValueError("Inconsistent mining result")
+                if row["tier"] in ("A", "B"):
+                    used.add(ref)
             rows.append(row)
+            latest[key] = row
     return rows
 
 
+def next_pass(pairs, rows, used):
+    """Complete the original inventory first, retry clean ties or all-wrong disagreements in order."""
+    if len(rows) < len(pairs):
+        return [(p, 0, None) for p in pairs[len(rows) :]]
+    latest = {r["target_key"]: r for r in rows}
+    retry = []
+    for p in pairs:
+        r = latest[p["target_key"]]
+        if p["reference_key"] not in used and r["tier"] in ("tie", "C"):
+            retry.append((p, r.get("attempt", 0) + 1, r["words"]))
+    if not retry:
+        return []
+    attempt = min(t[1] for t in retry)
+    return [t for t in retry if t[1] == attempt]
+
+
+def verify_contract(protocol, contract):
+    """Allow an exact upgrade of the old quota without invalidating verified first-pass scores."""
+    if protocol.exists():
+        raw = protocol.read_bytes()
+        old = json.loads(raw)
+        if old == contract:
+            return
+        if contract["quota"] != 1600 or old != dict(contract, quota=800):
+            raise ValueError("Incompatible previous mining protocol")
+        _atomic(protocol.with_name("protocol.800.json"), raw)
+    _atomic(protocol, (json.dumps(contract, indent=2) + "\n").encode())
+
+
+def init_worker(gpu, data_root, asr_path, verify):
+    """Isolate torch RNG and the Whisper CUDA context in one process per card."""
+    global _worker
+    os.environ["CUDA_VISIBLE_DEVICES"] = gpu
+    from faster_whisper import WhisperModel
+
+    from aligndit.rl.awm_model import CONFIG_PATH, build_source, load_composed_config
+
+    records, _ = _read_manifests(load_composed_config(CONFIG_PATH).datasets)
+    torch.set_float32_matmul_precision("high")
+    torch.manual_seed(SEED)
+    if torch.cuda.device_count() != 1:
+        raise RuntimeError(f"Expected one isolated GPU for worker {gpu}")
+    source = build_source(data_root, torch.device("cuda:0"), records)
+    source.model.eval().requires_grad_(False)
+    scorer = SimpleNamespace(
+        asr=WhisperModel(asr_path, device="cuda", device_index=0, compute_type="float16", local_files_only=True)
+    )
+    _worker = SimpleNamespace(source=source, scorer=scorer, gpu=gpu, verify=verify)
+    print(f"Mining GPU {gpu} ready pid={os.getpid()}", flush=True)
+
+
+def screen_job(p, attempt, known_words):
+    with tempfile.TemporaryDirectory(prefix="voxdub-mine-") as folder:
+        row = screen(_worker.source, _worker.scorer, p, Path(folder), _worker.verify, attempt, known_words)
+    if row["edits"]:
+        _worker.verify = False
+    row["gpu"] = _worker.gpu
+    if torch.cuda.memory_reserved() - torch.cuda.memory_allocated() > 1024**3:
+        torch.cuda.empty_cache()
+    return row
+
+
+def ordered_jobs(tasks, workers, used):
+    """Commit in input order, including when two in-flight tasks share a reference."""
+    pending = deque()
+    iterator = iter(tasks)
+
+    def enqueue(worker):
+        job = next(iterator, None)
+        if job is not None:
+            future = None if job[0]["reference_key"] in used else worker.submit(screen_job, *job)
+            pending.append((worker, job, future))
+
+    for worker in workers * 2:
+        enqueue(worker)
+    while pending:
+        worker, (p, attempt, _), future = pending.popleft()
+        result = future.result() if future is not None else None
+        if p["reference_key"] in used:
+            result = dict(p, tier="used_reference", attempt=attempt)
+        elif result["tier"] in ("A", "B"):
+            used.add(p["reference_key"])
+        yield result
+        enqueue(worker)
+
+
 def run(args):
-    from aligndit.rl.awm_model import CHECKPOINT_SHA256, CONFIG_PATH, build_source, load_composed_config
+    from aligndit.rl.awm_model import CHECKPOINT_SHA256, CONFIG_PATH, load_composed_config
 
     config = load_composed_config(CONFIG_PATH)
     records, hashes = _read_manifests(config.datasets)
@@ -208,50 +343,61 @@ def run(args):
         "quota": args.quota,
     }
     protocol = out / "protocol.json"
-    if protocol.exists() and json.loads(protocol.read_bytes()) != contract:
-        raise ValueError("Incompatible previous mining protocol")
-    _atomic(protocol, (json.dumps(contract, indent=2) + "\n").encode())
     path = out / "scores.jsonl"
     rows = resume(path, pairs)
+    verify_contract(protocol, contract)
     used = {r["reference_key"] for r in rows if r["tier"] in ("A", "B")}
     save_status(out, rows, args.quota, len(pairs))
-    stop = min(len(pairs), args.limit or len(pairs))
-    if args.dry_run or len(rows) >= stop or len(used) >= args.quota:
+    if args.dry_run or (args.limit and len(rows) >= args.limit) or len(used) >= args.quota:
         return
-
-    from faster_whisper import WhisperModel
-
-    torch.set_float32_matmul_precision("high")
-    torch.manual_seed(SEED)
-    source = build_source(args.data_root, torch.device("cuda:0"), records)
-    source.model.eval().requires_grad_(False)
-    scorer = SimpleNamespace(
-        asr=WhisperModel(contract["asr"], device="cuda", device_index=0, compute_type="float16", local_files_only=True)
-    )
-    started, initial = time.monotonic(), len(rows)
-    with tempfile.TemporaryDirectory() as folder, path.open("a", buffering=1) as f:
-        for p in pairs[initial:stop]:
-            if p["reference_key"] in used:
-                row = dict(p, tier="used_reference")
-            else:
-                row = screen(source, scorer, p, Path(folder), args.verify_batch)
-                if row["edits"]:
-                    args.verify_batch = False
-                if row["tier"] in ("A", "B"):
-                    used.add(row["reference_key"])
-            f.write(json.dumps(row, allow_nan=False) + "\n")
-            rows.append(row)
-            n = len(rows)
-            if n - initial <= 8 or n % 10 == 0:
-                print(
-                    f"{n}/{len(pairs)} accepted={len(used)} {row['tier']} {(time.monotonic() - started) / (n - initial):.2f}s/pair",
-                    flush=True,
+    visible = os.environ.get("CUDA_VISIBLE_DEVICES", "0,1").split(",")
+    devices = [v.strip() for v in visible[: args.workers]]
+    if len(set(devices)) != args.workers or not all(devices):
+        raise ValueError("Expected one unique visible device per worker")
+    print(f"Mining GPUs {devices} quota={args.quota} resuming {len(rows)} attempts", flush=True)
+    with ExitStack() as stack:
+        workers = [
+            stack.enter_context(
+                ProcessPoolExecutor(
+                    max_workers=1,
+                    mp_context=multiprocessing.get_context("spawn"),
+                    initializer=init_worker,
+                    initargs=(gpu, args.data_root, contract["asr"], args.verify_batch),
                 )
-            if len(used) >= args.quota:
+            )
+            for gpu in devices
+        ]
+        f = stack.enter_context(path.open("a", buffering=1))
+        started, initial = time.monotonic(), len(rows)
+        no_gain = 0
+        while len(used) < args.quota:
+            tasks = next_pass(pairs, rows, used)
+            if not tasks or no_gain >= 2:
+                raise RuntimeError(
+                    f"Insufficient distinct mixed-correctness groups: {len(used)}/{args.quota}, B is blocked"
+                )
+            if args.limit:
+                tasks = tasks[: args.limit - len(rows)]
+            before = len(used)
+            print(f"Screening {len(tasks)} tasks, attempt={tasks[0][1]}", flush=True)
+            for row in ordered_jobs(tasks, workers, used):
+                f.write(json.dumps(row, allow_nan=False) + "\n")
+                rows.append(row)
+                n = len(rows)
+                if n - initial <= 8 or n % 10 == 0:
+                    print(
+                        f"{n} attempts accepted={len(used)}/{args.quota} gpu={row.get('gpu', 'skip')} {row['tier']} "
+                        f"{(time.monotonic() - started) / (n - initial):.2f}s/pair",
+                        flush=True,
+                    )
+                if len(used) >= args.quota:
+                    break
+                if n % 50 == 0:
+                    save_status(out, rows, args.quota, len(pairs))
+            save_status(out, rows, args.quota, len(pairs))
+            if args.limit and len(rows) >= args.limit:
                 break
-            if n % 50 == 0:
-                save_status(out, rows, args.quota, len(pairs))
-    save_status(out, rows, args.quota, len(pairs))
+            no_gain = no_gain + 1 if before == len(used) else 0
 
 
 def main():
@@ -262,7 +408,8 @@ def main():
     p.add_argument("--output", type=Path, default=root / "mine_unstable")
     p.add_argument("--history", type=Path, default=root / "voxdub_150k_cross/train")
     p.add_argument("--limit", type=int, default=0, help="Stop after this many records in total (0 for all)")
-    p.add_argument("--quota", type=int, default=800)
+    p.add_argument("--quota", type=int, default=1600)
+    p.add_argument("--workers", type=int, choices=(1, 2), default=1)
     p.add_argument("--verify-batch", action="store_true")
     p.add_argument("--dry-run", action="store_true", help="Validate the pool and saved scores without using CUDA")
     args = p.parse_args()
