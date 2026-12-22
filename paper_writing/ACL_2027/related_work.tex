@@ -1,103 +1,41 @@
 % !TeX root = manuscript.tex
-% Source: ../local_files/related_work/related_work_en.tex; citation keys use references.bib.
-% Requires no special packages beyond the standard manuscript setup.
-% Reuses reference keys from the author's existing Introduction.
-
 \section{Related Work}
 \label{sec:related_work}
 
 \subsection{Text-to-Speech Synthesis}
 \label{subsec:related_tts}
+Text-to-speech (TTS) synthesis has progressed from autoregressive (AR) sequence modeling to non-autoregressive (NAR) acoustic generation.
+Early AR systems, such as Tacotron~\citep{wang2017tacotron} and Tacotron~2~\citep{shen2018tacotron2}, used attention-based sequence-to-sequence models to predict acoustic frames sequentially from text.
+With the advent of neural speech codecs, VALL-E~\citep{wang2025valle} formulated zero-shot TTS as conditional language modeling over discrete speech tokens.
+Although AR models can generate expressive speech, sequential decoding often incurs substantial latency.
+To enable parallel synthesis, NAR models such as FastSpeech~2~\citep{ren2021fastspeech2} explicitly model phoneme duration, pitch, and energy.
+Subsequent work explored diffusion and flow matching for speech generation.
+Grad-TTS~\citep{popov2021gradtts} combines monotonic alignment with spectrogram diffusion, while Voicebox~\citep{le2023voicebox} and Matcha-TTS~\citep{mehta2024matchatts} use conditional flow matching for speech infilling and acoustic generation, respectively.
+More recently, E2~TTS~\citep{eskimez2024e2tts} and F5-TTS~\citep{chen2025f5tts} have shown that text--speech alignment can be learned without a separate phoneme duration predictor, while DiTTo-TTS~\citep{lee2025ditto} models utterance length in a latent diffusion framework.
+Despite these advances in intelligibility and naturalness, the rhythm and pauses of speech synthesized from text alone may still differ from those of the speaker on screen.
 
-Text-to-speech (TTS) synthesis has progressed from autoregressive (AR)
-sequence modeling to non-autoregressive (NAR) acoustic generation.
-Early AR systems, including Tacotron \citep{wang2017tacotron} and
-Tacotron~2 \citep{shen2018tacotron2}, adopted attention-based
-sequence-to-sequence architectures to predict acoustic frames
-sequentially from text. More recently, neural speech codecs have enabled
-language-model-based generation of discrete speech representations.
-VALL-E \citep{wang2025valle} formulates zero-shot TTS as conditional
-codec-token prediction, while VALL-E~2 \citep{chen2024valle2} improves
-generation stability and efficiency through repetition-aware sampling
-and grouped code modeling. Although AR approaches provide expressive
-speech generation and strong in-context conditioning, sequential decoding
-can incur substantial inference latency.
-
-NAR approaches instead generate acoustic representations without
-autoregressively predicting each output frame or token.
-FastSpeech~2 \citep{ren2021fastspeech2} achieves parallel synthesis
-using explicit duration, pitch, and energy modeling. Subsequently,
-diffusion and flow-based models have enabled expressive speech generation
-by iteratively transforming noise into acoustic representations.
-Grad-TTS \citep{popov2021gradtts} introduces diffusion-based spectrogram
-generation with monotonic alignment, whereas Voicebox \citep{le2023voicebox}
-learns versatile speech infilling through conditional flow matching.
-Matcha-TTS \citep{mehta2024matchatts} employs conditional flow matching
-for efficient acoustic generation. More recent systems seek to reduce
-handcrafted alignment requirements: E2~TTS \citep{eskimez2024e2tts}
-uses a simple character-and-filler representation without a separate
-phoneme-duration model, and F5-TTS \citep{chen2025f5tts} incorporates
-ConvNeXt-based text processing into a flow-matching transformer to
-improve text--speech modeling. DiTTo-TTS \citep{lee2025ditto}
-further explores scalable latent diffusion transformers with
-semantic-aware representations and utterance-length modeling.
-Despite their advances in linguistic fidelity and speech naturalness,
-these systems are primarily designed for text-conditioned speech
-synthesis, rather than generating speech constrained by visible
-articulation in a given video.
-
-\subsection{Visual Voice Cloning}
+\subsection{Visual Speech Dubbing}
 \label{subsec:related_v2c}
+Visual speech dubbing (VSD) aims to synthesize scripted dialogue in a reference speaker's voice while matching the lip movements in a silent video.
+Early studies used lip motion to guide prosody~\citep{hu2021neuraldub} and align text with visual features~\citep{lu2022visualtts}, later extending visually driven synthesis to unconstrained videos~\citep{hassid2022vdtts}.
+Subsequent work explored prosody and speaking style at multiple scales.
+HPMDubbing~\citep{cong2023hpmdubbing} draws on lip, facial, and scene cues to model prosody, while StyleDubber~\citep{cong2024styledubber} learns speaking style at the phoneme and utterance levels.
+Other studies adapted pretrained acoustic models to dubbing~\citep{zhang2024speaker2dubber,zhang2025produbber} and explored emotion control~\citep{cong2025emodubber}, speech enhancement~\citep{cong2025flowdubber}, and instruction-guided duration prediction~\citep{zhang2026instructdubber}.
+Many of these approaches explicitly model phoneme durations or impose monotonic alignment, and some rely on external forced aligners to obtain phoneme boundaries.
+Recent work has sought to remove the need for these annotations by learning cross-modal alignment implicitly during speech generation.
+VoiceCraft-Dub~\citep{sungbin2025voicecraftdub} incorporates visual features into an autoregressive codec language model, while AlignDiT~\citep{choi2025aligndit} combines flow matching with complementary audiovisual masking and CTC supervision.
+To reduce cross-modal interference, CoSyncDiT~\citep{cong2026cosyncdit} introduces speaker style, visual cues, and linguistic context in successive stages.
+A central challenge for implicit alignment is to follow local changes in lip motion without losing the linguistic context of the utterance.
+To this end, we jointly model speech, lip motion, and text in three streams, using a Gaussian window to favor nearby audiovisual frames while retaining access to the full script.
 
-Visual voice cloning (V2C), also referred to as automated video dubbing,
-aims to generate speech consistent with a given script, reference
-speaker, and silent video. Early work primarily incorporated visual
-cues into acoustic or prosodic modeling. Neural
-Dubber \citep{hu2021neuraldub} exploits lip motion to guide the prosody
-of synthesized speech, while VisualTTS \citep{lu2022visualtts}
-introduces text--visual attention and visual conditioning during
-acoustic decoding. VDTTS \citep{hassid2022vdtts} extends visually
-driven synthesis to unconstrained videos, using facial information
-to guide speaking rhythm and prosody. Subsequent approaches improve
-the modeling of speaker style and articulation at multiple levels.
-HPMDubbing \citep{cong2023hpmdubbing} associates lip, facial, and scene cues
-with different aspects of prosody, while
-StyleDubber \citep{cong2024styledubber} learns phoneme- and
-utterance-level speaking style with a phoneme-guided lip aligner.
-From Speaker to Dubber \citep{zhang2024speaker2dubber} transfers
-pronunciation knowledge from text--speech pretraining and then learns
-prosody and duration consistency for dubbing. ProDubber \citep{zhang2025produbber}
-similarly strengthens acoustic modeling through prosody-enhanced
-pretraining and performs prosody adaptation for video dubbing.
-EmoDubber \citep{cong2025emodubber} introduces duration-related
-prosody alignment and controllable emotion generation, while
-FlowDubber \citep{cong2025flowdubber} combines language-model-based
-semantic learning, contrastive alignment, and flow-based voice
-enhancement. More recently, InstructDubber \citep{zhang2026instructdubber}
-uses multimodal-language-model instructions to infer pronunciation
-durations and emotional prosody. Many methods in this line incorporate explicit duration
-prediction, monotonic alignment, or alignment-related supervision;
-some additionally rely on external forced aligners to obtain
-phoneme-level temporal boundaries.
-
-Recent studies explore generating synchronized dubbing without
-externally supplied phoneme-duration alignments.
-VoiceCraft-Dub \citep{sungbin2025voicecraftdub} incorporates visual
-features into an autoregressive neural codec language model through
-audiovisual fusion modules. AlignDiT \citep{choi2025aligndit}
-uses a flow-matching diffusion transformer with complementary
-acoustic--visual masking and auxiliary CTC supervision to learn
-implicit multimodal correspondence. CoSyncDiT \citep{cong2026cosyncdit}
-organizes acoustic-style adaptation, visual calibration, and
-context alignment within the generative backbone, together with
-semantic and temporal regularization. More recently,
-UltraDub \citep{cong2026ultradub} investigates visually guided
-retrieval of linguistic and speaker information and a rhythm-anchored
-sampling strategy to mitigate interference among conditions.
-These advances highlight that removing explicit duration labels
-does not, by itself, resolve the difficulty of coordinating linguistic
-content, speaker identity, and fine-grained audiovisual timing.
-In this work, we investigate three-stream joint multimodal modeling,
-a Gaussian temporal locality prior for bidirectional audiovisual
-attention, and progressive acoustic--linguistic--visual training
-to jointly address these requirements in the video-dubbing setting.
+\subsection{Reinforcement Learning for Speech Generation}
+\label{subsec:related_rl}
+Reinforcement learning (RL) allows TTS models to learn from feedback on the speech they generate.
+Seed-TTS~\citep{anastassiou2024seedtts} uses word error rate (WER) and speaker similarity as rewards.
+Group relative policy optimization (GRPO) has since been applied to autoregressive TTS~\citep{liu2026grpotts} and extended to flow-based models such as F5R-TTS~\citep{sun2025f5rtts} and FlowTTS-GRPO~\citep{wang2026flowttsgrpo}.
+InstructTTS-OPD~\citep{li2026instructttsopd} uses on-policy distillation to combine three GRPO-trained teachers specializing in instruction following, intelligibility, and speech quality.
+Optimizing WER can lead to slower speech~\citep{anastassiou2024seedtts}.
+In dubbing, a perfectly intelligible line may then continue after the actor's lips stop moving.
+RL-Dubber~\citep{wen2026rldubber} addresses this trade-off by combining per-reward normalization within each candidate group~\citep{liu2026gdpo} with a contrastive velocity objective.
+JointDub calibrates rewards for content accuracy, audiovisual synchrony, speaker similarity, and emotional consistency separately across a minibatch.
+We then use Advantage Weighted Matching (AWM)~\citep{xue2026awm} to weight the flow-matching loss according to the relative advantages of candidate dubs for the same input.
