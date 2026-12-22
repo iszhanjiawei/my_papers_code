@@ -1,11 +1,4 @@
 % !TeX root = ../manuscript.tex
-% Replacement for subsection C: two displayed equations only.
-% Requires amsmath and the bibliography keys from
-% mmdit_backbone_concise_references.bib.
-% Retains eq:mmdit_joint_attention for subsection D.
-% Removed formula labels: eq:mmdit_input_streams, eq:mmdit_stream_update,
-% eq:mmdit_speaker_condition, eq:mmdit_velocity_output.
-% The architecture and conditioning pathways are unchanged.
 
 \subsection{Multimodal Diffusion Transformer for Video Dubbing}
 \label{subsec:mmdit_backbone}
@@ -21,8 +14,10 @@ allowing cross-modal interaction while retaining modality-specific processing.
 
 \subsubsection{Multimodal Representations}
 \label{subsubsec:mmdit_inputs}
-The audio stream receives the channel-wise concatenation of the noisy latent
-$\mathbf{z}_t$ and the reference-latent context. During training,
+Let $\mathbf{z}_t$ denote the noisy speech latent at flow time $t$, with
+$L_z$ latent frames.
+The audio stream concatenates $\mathbf{z}_t$ with the reference-latent
+context along the channel dimension. During training,
 complementary temporal masking \citep{choi2025aligndit} retains acoustic
 context outside the generation region and visual features within it; visual
 positions corresponding to the acoustic context are replaced with a null
@@ -78,22 +73,10 @@ supplements rather than replaces the reference-latent context. Finally, a
 time-conditioned normalization and linear projection predict the velocity
 field with the same shape as $\mathbf{z}_t$.
 
-\subsubsection{Training Objective}
-\label{subsubsec:mmdit_alignment}
-We evaluate the flow matching loss only over the masked generation region
-and apply auxiliary connectionist temporal classification (CTC)
-supervision \citep{graves2006ctc,choi2025aligndit} to selected audio-stream
-hidden states. The overall objective is
-\begin{equation}
-\mathcal{L}=\mathcal{L}_{\mathrm{CFM}}^{\mathrm{masked}}
-+\lambda_{\mathrm{CTC}}\mathcal{L}_{\mathrm{CTC}},
-\label{eq:mmdit_training_objective}
-\end{equation}
-where $\mathcal{L}_{\mathrm{CTC}}$ is averaged over the selected prediction
-heads and $\lambda_{\mathrm{CTC}}$ controls its contribution. Transcript
-supervision encourages linguistic consistency without externally supplied
-phoneme durations. The following subsection describes the temporal bias
-used to guide audiovisual interaction.
+We train the dubbing model with masked flow matching and auxiliary CTC
+(Appendix~\ref{sec:training_objective}). The training curriculum introduces
+text and speaker conditioning before audiovisual training
+(Appendix~\ref{sec:progressive_training}).
 
 % Retain the following details in Implementation Details, rather than
 % expanding the backbone discussion: hidden width 768, 12 attention heads,

@@ -6,4 +6,10 @@
 % audio_compression_revised_references.bib.
 % Requires amsmath and amssymb in the parent document.
 
-\textit{Audio compression.} To reduce the computational cost of multimodal modeling, we generate speech in a compact latent space rather than directly predicting mel-spectrograms, following the efficiency motivation of latent-space audio generation \citep{cheng2025mmaudio}. We employ a pretrained Semantic-VAE \citep{niu2025semantic}, which combines acoustic reconstruction with semantic alignment during pretraining. Given a speech waveform $\mathbf{x}\in\mathbb{R}^{N}$ sampled at 16~kHz, the encoder produces a latent sequence $\tilde{\mathbf{z}}\in\mathbb{R}^{L_z\times d_z}$, where $L_z$ denotes the sequence length, $d_z=64$, and the latent frame rate is 40~Hz. The latents are normalized using fixed training-set statistics to obtain the flow matching target $\mathbf{z}_1$. At inference, the generated latents are denormalized and mapped directly to speech waveforms by the pretrained decoder. Both the encoder and decoder remain frozen throughout dubbing-model training.
+\subsection{Audio Compression}
+\label{subsec:audio_compression}
+\label{sec:audio_compression}
+
+We generate speech in a compact latent space to reduce the computational cost of multimodal modeling \citep{cheng2025mmaudio}. The pretrained Semantic-VAE \citep{niu2025semantic} combines acoustic reconstruction with semantic alignment during pretraining. Given a speech waveform $\mathbf{x}\in\mathbb{R}^{N}$ sampled at 16~kHz, its encoder produces a latent sequence $\tilde{\mathbf{z}}\in\mathbb{R}^{L_z\times d_z}$ with $L_z$ frames, $d_z=64$ channels, and a frame rate of 40~Hz. We normalize the latents using fixed training-set statistics to obtain the flow matching target $\mathbf{z}_1$.
+
+At inference, we denormalize the generated latents and feed them to the pretrained decoder, which outputs a speech waveform. Both the encoder and decoder remain frozen throughout dubbing-model training.

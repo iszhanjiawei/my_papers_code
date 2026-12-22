@@ -5,15 +5,18 @@
 % conversation text, not a verified byte-for-byte copy of the original file.
 % Include this section in a parent LaTeX document with amsmath and amssymb.
 
-\textit{Conditional flow matching.} We adopt conditional flow matching \citep{lipman2023flow,tong2024improving} to model speech generation in a continuous latent space. Let $\mathbf{z}_1$ denote a target speech latent and $\mathbf{z}_0 \sim \mathcal{N}(\mathbf{0},\mathbf{I})$ an independently sampled noise tensor of the same shape. Given conditioning information $\mathbf{c}$, we construct an intermediate state by linear interpolation \citep{liu2023flow}:
+\subsection{Conditional Flow Matching}
+\label{sec:flow_preliminaries}
+
+We adopt conditional flow matching \citep{lipman2023flow,tong2024improving} to model speech generation in a continuous latent space. Let $\mathbf{z}_1$ denote a target speech latent and $\mathbf{z}_0 \sim \mathcal{N}(\mathbf{0},\mathbf{I})$ an independently sampled noise tensor of the same shape. We construct the intermediate state $\mathbf{z}_t$ by linear interpolation \citep{liu2023flow}.
 \begin{equation}
 \mathbf{z}_t=(1-t)\mathbf{z}_0+t\mathbf{z}_1,
 \qquad t\sim\mathcal{U}(0,1).
 \label{eq:flow_path}
 \end{equation}
-Here, $t$ denotes the flow time rather than the physical time of the speech sequence. The target velocity along this interpolation path is $\mathbf{u}_t=\mathrm{d}\mathbf{z}_t/\mathrm{d}t=\mathbf{z}_1-\mathbf{z}_0$.
+The variable $t$ denotes the flow time. The target velocity along this interpolation path is $\mathbf{u}_t=\mathrm{d}\mathbf{z}_t/\mathrm{d}t=\mathbf{z}_1-\mathbf{z}_0$.
 
-We parameterize the conditional velocity field with a neural network $v_\theta(\mathbf{z}_t,t,\mathbf{c})$ and optimize it by regressing the target velocity:
+Given conditioning information $\mathbf{c}$, we parameterize the velocity field with a neural network $v_\theta(\mathbf{z}_t,t,\mathbf{c})$ and regress the target velocity with the following loss.
 \begin{multline}
 \mathcal{L}_{\mathrm{CFM}}
 =
@@ -27,7 +30,7 @@ v_\theta(\mathbf{z}_t,t,\mathbf{c})
 \right],
 \label{eq:cfm_prelim}
 \end{multline}
-where $(\mathbf{z}_1,\mathbf{c})$ is sampled from the training data and $\|\cdot\|_F$ denotes the Frobenius norm. In our dubbing setting, $\mathbf{c}$ comprises video, text, and reference-speaker information, whose construction is described in subsequent subsections.
+Here, $(\mathbf{z}_1,\mathbf{c})$ is sampled from the training data, and $\|\cdot\|_F$ denotes the Frobenius norm. For dubbing, $\mathbf{c}$ comprises video, text, and reference-speaker information (Section~\ref{subsec:mmdit_backbone}). Appendix~\ref{sec:training_objective} describes the masked form of this loss.
 
 At inference, we initialize $\hat{\mathbf{z}}_0$ with Gaussian noise and obtain the generated speech latent by numerically solving the ordinary differential equation
 \begin{equation}
@@ -38,4 +41,4 @@ v_\theta(\hat{\mathbf{z}}_t,t,\mathbf{c}),
 \hat{\mathbf{z}}_0\sim\mathcal{N}(\mathbf{0},\mathbf{I}),
 \label{eq:flow_ode}
 \end{equation}
-from $t=0$ to $t=1$. The resulting $\hat{\mathbf{z}}_1$ is subsequently decoded into a speech waveform, as described below.
+from $t=0$ to $t=1$. The Semantic-VAE decoder converts the resulting $\hat{\mathbf{z}}_1$ into a speech waveform (Appendix~\ref{sec:audio_compression}).

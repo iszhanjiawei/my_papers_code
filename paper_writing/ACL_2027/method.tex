@@ -7,23 +7,11 @@
 \section{Proposed Method}
 \label{sec:method}
 
-Given a target video, a target script, and a reference recording with its transcript, our framework generates speech with the requested content, visual timing, and speaker characteristics. We first introduce conditional flow matching and the frozen acoustic codec as preliminaries. We then describe the three-stream generator and its audio--visual temporal prior, followed by a three-stage training curriculum that progressively introduces linguistic and visual conditioning. Throughout this section, $t$ denotes generative flow time, whereas $\tau$ denotes physical time within an utterance.
-
-\subsection{Preliminaries}
-\label{sec:preliminaries}
-\label{sec:flow_preliminaries}
-\label{subsec:audio_compression}
-\label{sec:audio_compression}
-
-\input{methods/flow_matching_preliminaries}
-
-\input{methods/audio_compression_revised}
+Given a target video, a target script, and a reference recording with its transcript, JointDub generates speech in the latent space of a frozen Semantic-VAE. A three-stream MM-DiT predicts a conditional velocity field, and Gaussian-windowed joint attention favors temporally nearby audio and visual frames. Appendix~\ref{sec:preliminaries} describes the flow formulation and acoustic codec.
 
 \input{methods/mmdit_backbone_concise}
 
 \input{methods/gaussian_windowed_attention}
-
-\input{methods/progressive_training}
 
 % Implementation evidence (all paths below relative to the selected snapshot):
 % src/aligndit/model/cfm_vt.py: train path 302--400; CFG and ODE 159--247.

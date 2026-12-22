@@ -1,0 +1,29 @@
+% !TeX root = manuscript.tex
+\numberwithin{equation}{section}
+
+\section{Preliminaries}
+\label{sec:preliminaries}
+
+\input{methods/flow_matching_preliminaries}
+\input{methods/audio_compression_revised}
+
+\section{Training Objective}
+\label{sec:training_objective}
+\label{subsubsec:mmdit_alignment}
+
+\subsection{Masked Flow Matching}
+\label{subsec:masked_flow_matching}
+
+We compute the conditional flow matching loss in Equation~\eqref{eq:cfm_prelim} only over the masked generation region. The complementary masking in Section~\ref{subsubsec:mmdit_inputs} supplies the retained acoustic context as conditioning for this prediction.
+
+\subsection{Auxiliary CTC Loss}
+
+We apply auxiliary connectionist temporal classification (CTC) supervision \citep{graves2006ctc,choi2025aligndit} to selected audio-stream hidden states. Each prediction head marginalizes over valid alignments of the transcript. Averaging the CTC losses across heads gives $\mathcal{L}_{\mathrm{CTC}}$. The overall objective is
+\begin{equation}
+\mathcal{L}=\mathcal{L}_{\mathrm{CFM}}^{\mathrm{masked}}
++\lambda_{\mathrm{CTC}}\mathcal{L}_{\mathrm{CTC}},
+\label{eq:mmdit_training_objective}
+\end{equation}
+where $\lambda_{\mathrm{CTC}}$ controls the contribution of transcript supervision. CTC encourages linguistic consistency without externally supplied phoneme durations.
+
+\input{methods/progressive_training}
