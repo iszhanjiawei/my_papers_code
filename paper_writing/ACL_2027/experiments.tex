@@ -65,17 +65,21 @@ to 5 (excellent).
 \subsection{Implementation Details}
 \label{subsec:implementation_details}
 
-JointDub resamples 25-Hz lip features to match the 40-Hz latents
-of 16-kHz speech. Its 12 joint and six audio-only blocks each use
-a hidden size of 768 and 12 attention heads. We fine-tune the
-pretrained model (Appendix~\ref{sec:progressive_training}) separately
-on each dataset for 150,000 updates, masking 70--100\% of the speech
-frames in each utterance. We use AdamW~\citep{loshchilov2019adamw}
-with a peak learning rate of $5\times10^{-5}$. We then run 1,000 AWM
-updates at $10^{-6}$, starting from the exponential moving average
-(EMA) weights. In VoxDub-EN-80h runs with short references, we use
-wav2vec~2.0 CTC scores~\citep{baevski2020wav2vec} to adjust each
-advantage by at most 0.15 when all four dubs tie on WER.
-At inference, we use EMA weights and 32 Euler steps with a sway
-coefficient of $-1$ and guidance scales of 5 for text and reference
-speech and 2 for video.
+We encode 16-kHz speech with Semantic-VAE and interpolate 25-Hz lip
+features to match the 40-Hz speech latents. Concatenating each
+64-dimensional noisy latent with its acoustic context yields 128
+audio channels. Separate linear layers project this input, the
+1,024-dimensional AV-HuBERT lip features, and the 512-dimensional
+character embeddings to a common width of 768. The 12 MM-DiT blocks
+and six audio-only blocks each use 12 attention heads.
+During fine-tuning, we mask a contiguous span covering
+\mbox{70--100\%} of each utterance. On each dataset, we run 150,000
+supervised updates with AdamW~\citep{loshchilov2019adamw} at a peak
+learning rate of $5\times10^{-5}$, followed by 1,000 AWM updates at
+a fixed learning rate of $10^{-6}$.
+In VoxDub-EN-80h runs with short references, we use wav2vec~2.0
+CTC scores~\citep{baevski2020wav2vec} to adjust each advantage by at
+most 0.15 when all four dubs tie on WER. At inference, we use
+exponentially averaged weights and 32 Euler steps with a sway
+coefficient of $-1$. The guidance scale is 5 for text and reference
+speech jointly and 2 for video.
