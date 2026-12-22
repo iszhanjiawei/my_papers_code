@@ -65,35 +65,17 @@ to 5 (excellent).
 \subsection{Implementation Details}
 \label{subsec:implementation_details}
 
-\paragraph{Supervised training.}
-JointDub aligns 16-kHz speech and 25-fps video on a 40-Hz grid.
-Each transformer block has a hidden size of 768 and 12 attention heads.
-We continued training the 70,000-step LibriSpeech model on LibriTTS
-for 50,000 updates (Appendix~\ref{sec:progressive_training}), then
-fine-tuned it on each dubbing dataset separately.
-
-We trained in bfloat16 on four GPUs with a budget of 3,600 latent
-frames and at most 32 utterances per GPU. We warmed up the
-AdamW~\citep{loshchilov2019adamw} learning rate linearly to
-$5\times10^{-5}$ over 20,000 updates and then decayed it linearly.
-On both datasets, we fixed the REPA weight at 0.1 and increased the
-CTC weight linearly from 0 to 0.03 between updates 10,000 and 30,000.
-
-\paragraph{Online post-training.}
-At supervised update 150,000, we initialized the policy and frozen
-reference model from the exponential moving average (EMA) weights.
-We ran 1,000 AWM updates with a learning rate of $10^{-6}$ and EMA
-decay of 0.95. Each update used eight inputs and four dubs per input.
-
-We sampled from 30,656 eligible targets on CelebV-Dub and used 8,000
-cross-speaker pairs for short-reference training on VoxDub-EN-80h.
-In these short-reference runs, a frozen wav2vec~2.0
-model~\citep{baevski2020wav2vec} provided an extra signal when all
-four dubs tied on WER. We used its per-character CTC log probability
-of the script to adjust each advantage by at most 0.15 in either direction.
-
-\paragraph{Inference.}
-We used EMA weights, the target clip duration, and 32 Euler steps with
-a sway coefficient of $-1$~\citep{chen2025f5tts}. We fixed the seed at
-0 and set classifier-free guidance scales to 5 for text and reference
+JointDub resamples 25-Hz lip features to match the 40-Hz latents
+of 16-kHz speech. Its 12 joint and six audio-only blocks each use
+a hidden size of 768 and 12 attention heads. We fine-tune the
+pretrained model (Appendix~\ref{sec:progressive_training}) separately
+on each dataset for 150,000 updates, masking 70--100\% of the speech
+frames in each utterance. We use AdamW~\citep{loshchilov2019adamw}
+with a peak learning rate of $5\times10^{-5}$. We then run 1,000 AWM
+updates at $10^{-6}$, starting from the exponential moving average
+(EMA) weights. In VoxDub-EN-80h runs with short references, we use
+wav2vec~2.0 CTC scores~\citep{baevski2020wav2vec} to adjust each
+advantage by at most 0.15 when all four dubs tie on WER.
+At inference, we use EMA weights and 32 Euler steps with a sway
+coefficient of $-1$ and guidance scales of 5 for text and reference
 speech and 2 for video.
