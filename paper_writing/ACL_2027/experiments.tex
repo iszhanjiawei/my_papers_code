@@ -1,3 +1,106 @@
 % !TeX root = manuscript.tex
 \section{Experiments}
 \label{sec:experiments}
+
+\subsection{Datasets}
+\label{subsec:datasets}
+
+For both datasets, we pair each silent video and script with a
+recording from another speaker. We fix these \emph{cross-speaker}
+pairs across systems and reserve the original speech for scoring.
+
+\paragraph{CelebV-Dub.}
+This dataset draws expressive English dialogue from vlogs, dramas,
+and films in CelebV-HQ and CelebV-Text~\citep{sungbin2025voicecraftdub}.
+After preprocessing, we retained 79,613 training utterances (91.1 hours)
+from 8,192 videos. The 213 test clips from 33 other videos serve as
+candidate targets for cross-speaker pairing.
+% Finalize the pair count and screening criteria once the cross-speaker
+% manifest is frozen. The earlier same-speaker results do not apply.
+
+\paragraph{VoxDub-EN-80h.}
+We used the English segment annotations from VoxDub~\citep{wang2026voxdub}
+to extract clips from YouTube videos. We separated vocals and checked
+audio quality and transcript accuracy. The training split contains
+51,994 utterances (80 hours) from 1,456 videos. We reserved 345
+additional utterances for validation.
+
+To sample diverse scenes, we chose one target from each of 200 videos
+across 168 channels. Each target has a reference from a different
+channel. All 400 videos are distinct and held out from training and
+validation. Without verified speaker labels, we screened pairs by
+requiring a speaker embedding cosine similarity of at most 0.15
+under both CAM++ and WavLM.
+
+Targets last 5--9~s and references 2--3~s. We capped their combined
+duration at 12~s. Since supervised training masks at least 70\% of
+each utterance (Appendix~\ref{subsec:masked_flow_matching}), we limited
+the reference to 30\% of the combined duration.
+
+\subsection{Evaluation Metrics}
+\label{subsec:evaluation_metrics}
+
+\paragraph{Objective metrics.}
+We transcribe each dub with Whisper large-v3~\citep{radford2023whisper}
+(beam size 5), ignoring case and punctuation. Corpus \emph{word error
+rate} (WER) is the total number of substitutions, deletions, and
+insertions divided by the total number of words in the scripts.
+We report WER as a percentage (lower is better).
+
+We assess voice and emotion against different recordings.
+\emph{Speaker similarity} (SPKSIM) is the cosine similarity between
+speaker embeddings of the dub and the reference, extracted with
+WavLM-Large and ECAPA-TDNN~\citep{chen2022wavlm,desplanques2020ecapa}.
+\emph{Emotional similarity} (EMOSIM) is the cosine similarity between
+the emotion2vec+ Large class score vectors of the dub and the original
+target speech~\citep{ma2024emotion2vec}.
+
+For \emph{audiovisual synchronization} (AVSync)~\citep{choi2025aligndit},
+we pair the same mouth video with the dub and with the original
+speech. We average the framewise cosine similarity between their joint
+AV-HuBERT features~\citep{shi2022avhubert}. We average each similarity
+metric over utterances (higher is better). The same evaluators provide
+the RL rewards in Section~\ref{subsec:online_rl}.
+
+\paragraph{Subjective metrics.}
+Our planned mean opinion score (MOS) study follows
+\citet{cong2026ultradub}. Listeners will rate naturalness
+(\mbox{MOS-N}), similarity to the reference voice (\mbox{MOS-S}), and
+lip synchrony (\mbox{MOS-Sync}) separately on a scale from 1 (poor)
+to 5 (excellent).
+
+\subsection{Implementation Details}
+\label{subsec:implementation_details}
+
+\paragraph{Supervised training.}
+JointDub aligns 16-kHz speech and 25-fps video on a 40-Hz grid.
+Each transformer block has a hidden size of 768 and 12 attention heads.
+We continued training the 70,000-step LibriSpeech model on LibriTTS
+for 50,000 updates (Appendix~\ref{sec:progressive_training}), then
+fine-tuned it on each dubbing dataset separately.
+
+We trained in bfloat16 on four GPUs with a budget of 3,600 latent
+frames and at most 32 utterances per GPU. We warmed up the
+AdamW~\citep{loshchilov2019adamw} learning rate linearly to
+$5\times10^{-5}$ over 20,000 updates and then decayed it linearly.
+On both datasets, we fixed the REPA weight at 0.1 and increased the
+CTC weight linearly from 0 to 0.03 between updates 10,000 and 30,000.
+
+\paragraph{Online post-training.}
+At supervised update 150,000, we initialized the policy and frozen
+reference model from the exponential moving average (EMA) weights.
+We ran 1,000 AWM updates with a learning rate of $10^{-6}$ and EMA
+decay of 0.95. Each update used eight inputs and four dubs per input.
+
+We sampled from 30,656 eligible targets on CelebV-Dub and used 8,000
+cross-speaker pairs for short-reference training on VoxDub-EN-80h.
+In these short-reference runs, a frozen wav2vec~2.0
+model~\citep{baevski2020wav2vec} provided an extra signal when all
+four dubs tied on WER. We used its per-character CTC log probability
+of the script to adjust each advantage by at most 0.15 in either direction.
+
+\paragraph{Inference.}
+We used EMA weights, the target clip duration, and 32 Euler steps with
+a sway coefficient of $-1$~\citep{chen2025f5tts}. We fixed the seed at
+0 and set classifier-free guidance scales to 5 for text and reference
+speech and 2 for video.
