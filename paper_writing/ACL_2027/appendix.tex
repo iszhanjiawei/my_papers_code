@@ -62,7 +62,7 @@ We compare each dub's recognized words with the script and its speaker
 embedding with that of the reference recording. For EMOSIM, we compare
 the dub with the original target speech. For AVSync, we pair each of
 these recordings with the same target mouth video and compare the
-resulting audiovisual features (Section~\ref{sec:experimental_setup}).
+resulting audiovisual features.
 We compute $s_m$ in Equation~\eqref{eq:advantages} over all 32 candidates
 and $s_R$ within each group of four, using population standard deviations.
 We omit reward $m$ if $s_m\leq 10^{-6}$ and set all four advantages to
