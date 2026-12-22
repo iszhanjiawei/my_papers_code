@@ -5,18 +5,17 @@
 \subsection{Datasets}
 \label{subsec:datasets}
 
-For both datasets, we pair each silent video and script with a
-recording from another speaker. We fix these \emph{cross-speaker}
-pairs across systems and reserve the original speech for scoring.
+Our \emph{cross-speaker} evaluation spans two English datasets with
+a range of speaking styles and recording environments.
 
 \paragraph{CelebV-Dub.}
 This dataset draws expressive English dialogue from vlogs, dramas,
 and films in CelebV-HQ and CelebV-Text~\citep{sungbin2025voicecraftdub}.
 After preprocessing, we retained 79,613 training utterances (91.1 hours)
-from 8,192 videos. The 213 test clips from 33 other videos serve as
-candidate targets for cross-speaker pairing.
-% Finalize the pair count and screening criteria once the cross-speaker
-% manifest is frozen. The earlier same-speaker results do not apply.
+from 8,192 videos. The original test split contains 213 clips from
+33 other videos. The clips last 0.64--14~s and range from brief
+conversational exchanges to step-by-step explanations in cooking
+and video editing tutorials.
 
 \paragraph{VoxDub-EN-80h.}
 We used the English segment annotations from VoxDub~\citep{wang2026voxdub}
@@ -25,17 +24,11 @@ audio quality and transcript accuracy. The training split contains
 51,994 utterances (80 hours) from 1,456 videos. We reserved 345
 additional utterances for validation.
 
-To sample diverse scenes, we chose one target from each of 200 videos
-across 168 channels. Each target has a reference from a different
-channel. All 400 videos are distinct and held out from training and
-validation. Without verified speaker labels, we screened pairs by
-requiring a speaker embedding cosine similarity of at most 0.15
-under both CAM++ and WavLM.
-
-Targets last 5--9~s and references 2--3~s. We capped their combined
-duration at 12~s. Since supervised training masks at least 70\% of
-each utterance (Appendix~\ref{subsec:masked_flow_matching}), we limited
-the reference to 30\% of the combined duration.
+The 200 test clips come from 200 distinct videos across 168 YouTube
+channels, 160 of which contribute a single clip each. All source videos
+are held out from training and validation. The clips last 5--9~s and
+span close-ups of news presenters and vloggers, podcast recordings,
+classroom lectures, and wider shots of speakers on stage.
 
 \subsection{Evaluation Metrics}
 \label{subsec:evaluation_metrics}
