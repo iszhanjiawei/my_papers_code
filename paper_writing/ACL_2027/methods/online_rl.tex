@@ -1,0 +1,54 @@
+% !TeX root = ../manuscript.tex
+\subsection{Online RL Post-Training}
+\label{subsec:online_rl}
+
+A dub can reproduce every word yet continue after the actor's lips
+close. To evaluate the timing and content of a complete line together,
+we sample four dubs for each input from the current model using independent
+Gaussian noise (Figure~\ref{fig:jointdub}(c)).
+
+\paragraph{Decoupled reward normalization.}
+For candidate $i$, we measure script fidelity by $1-\mathrm{WER}$,
+where WER is the fraction of word errors in the utterance. We also score
+lip synchrony (AVSync), speaker similarity (SPKSIM), and emotional
+similarity (EMOSIM). A large spread in one reward can obscure differences
+in the others~\citep{liu2026gdpo,wen2026rldubber}.
+We therefore scale each reward $r_{im}$ by its standard deviation $s_m$
+across the minibatch, then standardize the combined score within each
+group of four dubs,
+\begin{equation}
+R_i=\sum_{m=1}^4 w_m\frac{r_{im}}{s_m},
+\qquad A_i=\frac{R_i-\bar R}{s_R}.
+\label{eq:advantages}
+\end{equation}
+We use $\mathbf w=(2,1,1,1)$ in the order above. The mean $\bar R$ and
+standard deviation $s_R$ are computed over the four dubs for the same
+input. Thus, each advantage compares readings of the same line.
+
+\paragraph{Advantage Weighted Matching.}
+We use the advantage to guide flow matching on each sampled
+dub~\citep{xue2026awm}. We hold its latent endpoint $\hat{\mathbf z}_1$
+fixed, draw fresh Gaussian noise $\boldsymbol\epsilon$ and a uniform flow
+time $t\in[0,1]$, and form
+\begin{equation}
+\mathbf z_t=(1-t)\boldsymbol\epsilon+t\hat{\mathbf z}_1,
+\qquad \mathbf u=\hat{\mathbf z}_1-\boldsymbol\epsilon.
+\label{eq:awm_path}
+\end{equation}
+At this state, the current model predicts velocity $v_\theta$ and a
+frozen copy of the supervised model predicts $v_{\mathrm{ref}}$.
+Averaging over candidates, noise, and flow times gives the AWM objective
+\begin{equation}
+\mathcal L_{\mathrm{AWM}} =
+\mathbb E\big[
+ A_i\ell_i^{\mathrm{FM}}+\beta\ell_i^{\mathrm{drift}}
+\big],
+\label{eq:awm}
+\end{equation}
+where $\ell_i^{\mathrm{FM}}$ and $\ell_i^{\mathrm{drift}}$ are the mean
+squared errors of $v_\theta$ relative to $\mathbf u$ and $v_{\mathrm{ref}}$,
+respectively. We compute both errors over target frames only. In the
+first term, a positive $A_i$ pulls the predicted velocity toward the
+sampled target, while a negative $A_i$ pushes it away. The drift penalty
+applies to every candidate with $\beta=0.1$
+(Appendix~\ref{subsec:awm_details}).

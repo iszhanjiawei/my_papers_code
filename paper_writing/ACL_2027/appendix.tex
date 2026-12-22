@@ -11,21 +11,82 @@
 
 \section{Training Objective}
 \label{sec:training_objective}
-\label{subsubsec:mmdit_alignment}
 
 \subsection{Masked Flow Matching}
 \label{subsec:masked_flow_matching}
 
-We compute the conditional flow matching loss in Equation~\eqref{eq:cfm_prelim} only over the masked generation region. The complementary masking in Section~\ref{subsubsec:mmdit_inputs} supplies the retained acoustic context as conditioning for this prediction.
+For each training utterance, we sample the fraction of frames to mask
+uniformly from $[0.7,1]$ and mask a contiguous span $\mathcal M$.
+The audio context contains the clean latents outside $\mathcal M$ and zeros
+inside it. We replace visual features outside $\mathcal M$ with a null
+embedding. We average the squared error in Equation~\eqref{eq:cfm_prelim}
+over latent channels and valid frames in $\mathcal M$ to obtain
+$\mathcal L_{\mathrm{CFM}}^{\mathrm{masked}}$.
 
-\subsection{Auxiliary CTC Loss}
+\subsection{Supervised Dubbing}
+\label{subsubsec:mmdit_alignment}
 
-We apply auxiliary connectionist temporal classification (CTC) supervision \citep{graves2006ctc,choi2025aligndit} to selected audio-stream hidden states. Each prediction head marginalizes over valid alignments of the transcript. Averaging the CTC losses across heads gives $\mathcal{L}_{\mathrm{CTC}}$. The overall objective is
+Both CTC heads use the full sequence of valid audio states. We average
+Equation~\eqref{eq:ctc} over utterances. For REPA, a three-layer MLP
+projects audio states into the 768-dimensional WavLM feature space.
+Its two hidden layers each have 2,048 units and use SiLU activations.
+We interpolate each utterance's features without padding.
+The set $\mathcal M$ in Equation~\eqref{eq:repa} includes all masked
+target frames in the minibatch.
+
+The supervised dubbing objective combines masked flow matching with
+both DGSS terms,
 \begin{equation}
-\mathcal{L}=\mathcal{L}_{\mathrm{CFM}}^{\mathrm{masked}}
-+\lambda_{\mathrm{CTC}}\mathcal{L}_{\mathrm{CTC}},
+\mathcal L_{\mathrm{sup}} =
+\mathcal L_{\mathrm{CFM}}^{\mathrm{masked}}
++\lambda_c\mathcal L_{\mathrm{CTC}}
++\lambda_r\mathcal L_{\mathrm{REPA}}.
 \label{eq:mmdit_training_objective}
 \end{equation}
-where $\lambda_{\mathrm{CTC}}$ controls the contribution of transcript supervision. CTC encourages linguistic consistency without externally supplied phoneme durations.
+For CelebV-Dub, we fix the REPA weight at $\lambda_r=0.1$ from the first
+update. We set the CTC weight $\lambda_c$ to zero for the first 10,000
+updates, increase it linearly to 0.03 by update 30,000, and hold it fixed
+thereafter.
+
+\subsection{Online Post-Training}
+\label{subsec:awm_details}
+
+We initialize the online model and the frozen reference model from
+the same supervised checkpoint. At this stage, we switch from
+Equation~\eqref{eq:mmdit_training_objective} to
+Equation~\eqref{eq:awm}. The CTC and REPA losses are inactive.
+
+\paragraph{Reward computation.}
+Each minibatch contains eight inputs and four dubs per input.
+We compare each dub's recognized words with the script and its speaker
+embedding with that of the reference recording. For EMOSIM, we compare
+the dub with the original target speech. For AVSync, we pair each of
+these recordings with the same target mouth video and compare the
+resulting audiovisual features (Section~\ref{sec:experimental_setup}).
+We compute $s_m$ in Equation~\eqref{eq:advantages} over all 32 candidates
+and $s_R$ within each group of four, using population standard deviations.
+We omit reward $m$ if $s_m\leq 10^{-6}$ and set all four advantages to
+zero if $s_R\leq 10^{-6}$.
+
+\paragraph{Velocity matching.}
+For each candidate $i$, we draw two independent pairs of noise and flow
+time in Equation~\eqref{eq:awm_path}. Let $D_i$ denote the mean squared
+difference over target frames and latent channels, excluding the reference
+prefix and padding. For draw $k$, we compute
+\begin{equation}
+\begin{aligned}
+\ell_{ik}^{\mathrm{FM}} &= D_i(v_\theta^{ik},\mathbf u^{ik}),\\
+\ell_{ik}^{\mathrm{drift}} &= D_i(v_\theta^{ik},v_{\mathrm{ref}}^{ik}).
+\end{aligned}
+\label{eq:awm_terms}
+\end{equation}
+Both models receive the same noisy latent, time, and conditioning input.
+With endpoints and advantages held fixed, the minibatch loss is
+\begin{equation}
+\widehat{\mathcal L}_{\mathrm{AWM}} =
+\frac{1}{64}\sum_{i=1}^{32}\sum_{k=1}^{2}
+\big(A_i\ell_{ik}^{\mathrm{FM}}+0.1\ell_{ik}^{\mathrm{drift}}\big).
+\label{eq:awm_batch}
+\end{equation}
 
 \input{methods/progressive_training}

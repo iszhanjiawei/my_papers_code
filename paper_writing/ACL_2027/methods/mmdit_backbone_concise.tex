@@ -1,83 +1,57 @@
 % !TeX root = ../manuscript.tex
-
-\subsection{Multimodal Diffusion Transformer for Video Dubbing}
+\subsection{Three-Stream MM-DiT}
 \label{subsec:mmdit_backbone}
 \label{sec:mmdit_dubbing}
 
-Video dubbing requires coordinated modeling of linguistic content, visual
-articulation, and speaker characteristics. To accommodate their different
-representations and temporal structures, we adopt a multimodal diffusion
-transformer (MM-DiT) \citep{esser2024scaling} with separate audio, visual,
-and textual streams. The backbone combines multimodal joint attention with
-subsequent audio-only refinement \citep{cheng2025mmaudio,yun2026immersivetts},
-allowing cross-modal interaction while retaining modality-specific processing.
+\paragraph{Input representations.}
+Speech and lip motion share a timeline, while the script specifies
+character order without durations. We therefore represent the three
+modalities as separate sequences. During training, we mask a contiguous
+span of clean speech latents and concatenate the remaining acoustic
+context with $\mathbf z_t$ along the channel dimension. We supply lip
+motion only inside the masked span~\citep{choi2025aligndit}. At inference,
+we prepend the reference latents to the target span and the reference
+transcript to the script.
 
-\subsubsection{Multimodal Representations}
-\label{subsubsec:mmdit_inputs}
-Let $\mathbf{z}_t$ denote the noisy speech latent at flow time $t$, with
-$L_z$ latent frames.
-The audio stream concatenates $\mathbf{z}_t$ with the reference-latent
-context along the channel dimension. During training,
-complementary temporal masking \citep{choi2025aligndit} retains acoustic
-context outside the generation region and visual features within it; visual
-positions corresponding to the acoustic context are replaced with a null
-embedding. At inference, the reference utterance supplies the acoustic
-context without requiring its corresponding video.
+We linearly resample AV-HuBERT lip features~\citep{shi2022avhubert}
+from 25 to 40~Hz to match the speech latents. Two self-attention layers
+encode visual context. Four \mbox{ConvNeXt~V2} blocks encode the script
+at character resolution~\citep{woo2023convnext,chen2025f5tts}.
 
-Lip-motion features from a pretrained audiovisual speech
-encoder \citep{shi2022avhubert} are linearly resampled from 25~Hz to the
-40-Hz audio-latent grid. The transcript is encoded at the character level
-using four ConvNeXt V2 blocks \citep{woo2023convnext,chen2025f5tts},
-without duration-based expansion. Learned input mappings project all three
-streams to a common hidden width, while the text retains its own sequence
-length $L_y$. The audio and visual pathways additionally incorporate temporal
-contextualization and convolutional positional embeddings.
-
-\subsubsection{Multimodal Joint Attention}
-\label{subsubsec:mmdit_joint}
-Each joint block uses modality-specific normalization, attention projections,
-and feed-forward networks. Flow-time-conditioned adaptive layer
-normalization \citep{peebles2023dit} modulates the streams before attention.
-Their queries and keys are RMS-normalized, with temporal rotary
-embeddings \citep{su2024roformer} applied to the audio and visual streams
-on the shared time grid. The queries, keys, and values from the three
-modalities are concatenated along the sequence dimension to form
-$\mathbf{Q}$, $\mathbf{K}$, and $\mathbf{V}$. Joint attention for one head
-is computed as
+\paragraph{Joint attention.}
+Each of the 12 joint blocks uses separate projections for audio, video,
+and text~\citep{esser2024scaling,cheng2025mmaudio}. We apply RMS
+normalization to queries and keys. In the first head, rotary
+embeddings~\citep{su2024roformer} encode audio and video positions
+on the shared time grid. We concatenate queries, keys, and values across
+streams to obtain $\mathbf Q$, $\mathbf K$, and $\mathbf V$, respectively.
+For a head of width $d_h$, omitting padding masks, we compute
 \begin{equation}
-\mathbf{O}=\operatorname{softmax}\!\left(
-\frac{\mathbf{Q}\mathbf{K}^{\top}}{\sqrt{d_h}}+\mathbf{B}
-\right)\mathbf{V},
+\mathbf O=\operatorname{softmax}\!\left(
+  \frac{\mathbf Q\mathbf K^\top}{\sqrt{d_h}}+\mathbf B
+\right)\mathbf V,
 \label{eq:mmdit_joint_attention}
 \end{equation}
-where $d_h$ is the head dimension and $\mathbf{B}$ is the audiovisual
-temporal bias defined in the next subsection; padding masks are omitted
-for clarity. A single softmax normalizes over keys from all modalities.
-The output is split back into the three streams, each of which is updated
-through its own output projection, gated residual connections, and
-feed-forward network. Thus, audio, visual, and textual hidden representations
-are jointly updated across layers, whereas only the audio latent is evolved
-by the flow solver.
+where $\mathbf B$ encodes audiovisual proximity
+(Section~\ref{subsec:gaussian_windowed_attention}). Each query attends
+to all three streams in a single softmax. We split $\mathbf O$ by modality
+and update each stream through its own output projection and feed-forward
+network. A character can thus attend to a lip closure in one block and
+pass this timing cue to speech frames in the next.
 
-\subsubsection{Speaker-Conditioned Audio Refinement}
-\label{subsubsec:mmdit_refinement}
-After $N_J=12$ joint blocks, the audio representation passes through $N_A=6$ audio-only
-blocks with self-attention and feed-forward transformations. A frozen
-speaker-verification encoder \citep{wang2023campplus} provides an
-explicit identity embedding, extracted from the complete training utterance
-before temporal masking or from the supplied reference utterance at
-inference. This embedding is $\ell_2$-normalized, projected, and added to
-the flow-time embedding to modulate the audio-only blocks. The preceding
-joint blocks remain conditioned on flow time alone. This identity cue
-supplements rather than replaces the reference-latent context. Finally, a
-time-conditioned normalization and linear projection predict the velocity
-field with the same shape as $\mathbf{z}_t$.
-
-We train the dubbing model with masked flow matching and auxiliary CTC
-(Appendix~\ref{sec:training_objective}). The training curriculum introduces
-text and speaker conditioning before audiovisual training
-(Appendix~\ref{sec:progressive_training}).
-
-% Retain the following details in Implementation Details, rather than
-% expanding the backbone discussion: hidden width 768, 12 attention heads,
-% FFN expansion ratio 2, and 192-dimensional speaker embeddings.
+\paragraph{Speaker conditioning.}
+The reference recording contains both the speaker's voice and the words
+spoken. To give the audio stream an explicit identity cue, we extract a
+192-dimensional speaker embedding $\mathbf s$ with a frozen CAM++
+encoder~\citep{wang2023campplus}. We use the full utterance before masking
+during training and the reference recording at inference. In blocks
+13--18, we modulate adaptive layer normalization~\citep{peebles2023dit}
+with
+\begin{equation}
+\mathbf e_s(t)=\mathbf e(t)+\mathbf W_s\frac{\mathbf s}{\|\mathbf s\|_2},
+\label{eq:speaker_conditioning}
+\end{equation}
+where $\mathbf W_s$ projects the normalized speaker embedding to the
+dimension of the flow-time embedding $\mathbf e(t)$. The joint blocks
+and the final velocity head use $\mathbf e(t)$ alone for modulation.
+The head maps the refined audio states to a velocity for each latent frame.

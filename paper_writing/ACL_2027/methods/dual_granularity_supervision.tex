@@ -1,0 +1,42 @@
+% !TeX root = ../manuscript.tex
+\subsection{Dual-Granularity Speech Supervision}
+\label{subsec:dgss}
+
+Two readings of a line can differ in where the speaker pauses even
+when every word is correct. We use dual-granularity speech supervision
+(DGSS) to capture both the character sequence in the transcript and the
+frame-level acoustic features of the original recording
+(Figure~\ref{fig:jointdub}(a)).
+
+\paragraph{Character order.}
+We attach two CTC heads to the audio stream~\citep{graves2006ctc,choi2025aligndit}.
+The first reads the output of joint block 7, and the second reads the
+output of block 13, the first audio-only block. Each head uses convolutions
+to predict a distribution over characters and a blank at each frame. We obtain
+$p_\ell(\mathbf y)$ by summing the probabilities of all paths at block
+$\ell$ that yield transcript $\mathbf y$ after merging repeats and
+removing blanks. For $|\mathbf y|$ characters, the loss is
+\begin{equation}
+\mathcal L_{\mathrm{CTC}} =
+-\frac{1}{2|\mathbf y|}\sum_{\ell\in\{7,13\}}\log p_\ell(\mathbf y).
+\label{eq:ctc}
+\end{equation}
+
+\paragraph{Frame-level alignment.}
+CTC leaves the frame boundaries of each character open. To provide a
+target at each masked frame, we use representation alignment
+(REPA)~\citep{yu2025repa,yun2026immersivetts}. We extract features from
+layer 12 of a frozen WavLM Base+ encoder~\citep{chen2022wavlm} and
+interpolate them to 40~Hz. At frame $i$, let $\mathbf w_i$ denote the
+resulting feature and $\mathbf p_i$ the output of an MLP applied to the
+audio state at block 10. Over the masked frames $\mathcal M$, we minimize
+\begin{equation}
+\mathcal L_{\mathrm{REPA}} =
+\frac{1}{|\mathcal M|}\sum_{i\in\mathcal M}
+\big[1-\cos(\mathbf p_i,\mathbf w_i)\big].
+\label{eq:repa}
+\end{equation}
+We train both auxiliary tasks jointly with masked flow matching and
+discard their heads at inference. Appendices~\ref{sec:training_objective}
+and~\ref{sec:progressive_training} detail the loss weights and training
+curriculum.
