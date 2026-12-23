@@ -9,6 +9,15 @@ export PATH="$(dirname "$python_bin"):$PATH"
 export PYTHONPATH="$project_root/src${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
+# Keep temporary socket paths short enough for multiprocessing on the shared volume.
+export TMPDIR="${ROOT_PREFIX}/zjw524/tmp/voxdub_scratch_${UID}"
+export XDG_CACHE_HOME="$project_root/logs/cache"
+export CUDA_CACHE_PATH="$XDG_CACHE_HOME/cuda"
+export TRITON_CACHE_DIR="$XDG_CACHE_HOME/triton"
+export NUMBA_CACHE_DIR="$XDG_CACHE_HOME/numba"
+export MPLCONFIGDIR="$XDG_CACHE_HOME/matplotlib"
+export HF_HOME="$XDG_CACHE_HOME/huggingface"
+mkdir -p -m 700 "$TMPDIR" "$XDG_CACHE_HOME"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}"
 export NCCL_TIMEOUT="${NCCL_TIMEOUT:-1200}"
@@ -36,7 +45,6 @@ for package in (aligndit, f5_tts):
     if Path(package.__file__).resolve().parent != Path("src", package.__name__).resolve():
         raise RuntimeError(f"Wrong experiment package: {package.__file__}")
 from aligndit.model.fixed_temporal_band_contract import validate_fixed_band_training_config
-from aligndit.model.semantic_vae_direct_migration import validate_parent_artifacts
 from aligndit.script.train.finetune_semantic_vae_c2_direct_speaker import (
     dataset_from_config,
     validate_repa_training_config,
@@ -51,14 +59,7 @@ validate_voxdub_config_ready(cfg)
 validate_fixed_band_training_config(cfg)
 validate_repa_training_config(cfg)
 dataset = dataset_from_config(cfg)
-parent, _ = validate_parent_artifacts(
-    cfg.ckpts.pretrained_path,
-    cfg.ckpts.parent_contract_path,
-    expected_checkpoint_sha256=cfg.ckpts.expected_parent_sha256,
-    expected_checkpoint_size=cfg.ckpts.expected_parent_size,
-    expected_contract_sha256=cfg.ckpts.expected_parent_contract_sha256,
-)
-print(f"Verified LibriSpeech S2c 70k audio EMA checkpoint and training contract: {parent}")
+print(f"VoxDub scratch initialization: seed={cfg.seed}, pretrained_path=None, resume=False")
 sampler = DynamicBatchSampler(SequentialSampler(dataset), cfg.datasets.batch_size_per_gpu,
                               max_samples=cfg.datasets.max_samples, random_seed=cfg.seed)
 steps = [len(BatchSamplerShard(sampler, num_processes=4, process_index=rank, even_batches=False))

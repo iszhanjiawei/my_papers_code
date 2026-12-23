@@ -1,4 +1,4 @@
-"""Original C2 training with explicit, audited parent EMA initialization."""
+"""C2 training with either native initialization or a verified parent EMA."""
 
 from __future__ import annotations
 
@@ -18,33 +18,54 @@ from aligndit.model.trainer_vt import Trainer_VT
 
 
 class SemanticVaeDirectC2Trainer(Trainer_VT):
-    """Preserve C2 training while validating the selected parent migration."""
+    """Keep scratch training independent of both transfer and automatic resume."""
 
     def __init__(
         self,
         *args,
-        parent_contract_path: str,
-        expected_parent_sha256: str,
-        expected_parent_size: int,
-        expected_parent_contract_sha256: str,
-        expected_parent_update: int = 70_000,
+        parent_contract_path: str | None = None,
+        expected_parent_sha256: str | None = None,
+        expected_parent_size: int | None = None,
+        expected_parent_contract_sha256: str | None = None,
+        expected_parent_update: int | None = None,
         initialization_mode: str = "s2c",
         **kwargs,
     ):
-        if initialization_mode not in {"s2c", "libritts_text_audio"}:
+        if initialization_mode not in {"scratch", "s2c", "libritts_text_audio"}:
             raise ValueError(f"Unsupported parent initialization mode: {initialization_mode}")
         self.initialization_mode = initialization_mode
+        if initialization_mode == "scratch":
+            super().__init__(*args, **kwargs)
+            return
+
         self.parent_model_cfg = kwargs.get("model_cfg_dict")
         self.parent_contract_path = parent_contract_path
         self.expected_parent_sha256 = expected_parent_sha256
         self.expected_parent_size = expected_parent_size
         self.expected_parent_contract_sha256 = expected_parent_contract_sha256
-        self.expected_parent_update = expected_parent_update
+        self.expected_parent_update = 70_000 if expected_parent_update is None else expected_parent_update
         super().__init__(*args, **kwargs)
+
+    def load_checkpoint(self):
+        # Trainer_VT.train normally searches the output directory for a resume point.
+        if self.initialization_mode != "scratch":
+            return super().load_checkpoint()
+        if self.optimizer.state:
+            raise RuntimeError("Scratch training requires a fresh optimizer")
+        if self.is_main:
+            if self.ema_model.step.item() != 0 or self.ema_model.initted.item():
+                raise RuntimeError("Scratch training requires a fresh EMA")
+            backbone = self.accelerator.unwrap_model(self.model).transformer
+            if torch.count_nonzero(backbone.proj_out.weight).item():
+                raise RuntimeError("Expected the native zero-initialized output projection")
+            print("Scratch training: native MMDiT weights, fresh optimizer, EMA step=0, update=0, resume=False", flush=True)
+        return 0
 
     def load_pretrained(self, pretrained_path):
         """Initialize online and EMA weights from the explicitly selected parent."""
 
+        if self.initialization_mode == "scratch":
+            raise RuntimeError("Scratch training must use train() without a pretrained model")
         if self.initialization_mode == "libritts_text_audio":
             return self._load_libritts_pretrained(pretrained_path)
 

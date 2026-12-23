@@ -1,4 +1,4 @@
-"""Train the isolated VoxDub 80h fixed-13 REPA model."""
+"""Train the VoxDub 80h fixed-13 REPA model from scratch."""
 
 import json
 import math
@@ -85,14 +85,14 @@ def validate_voxdub_config_ready(model_cfg):
         raise ValueError("This VoxDub run saves only model_150000.pt at its final update")
     if data.name != VOXDUB_DATASET_NAME:
         raise ValueError("This experiment only trains VoxDub80h")
-    if ckpts.initialization_mode != "s2c" or ckpts.expected_parent_update != 70_000:
-        raise ValueError("This VoxDub experiment requires the LibriSpeech S2c 70k audio EMA")
+    if ckpts.initialization_mode != "scratch" or ckpts.pretrained_path is not None:
+        raise ValueError("This VoxDub run requires scratch initialization and a null pretrained_path")
     save_dir = Path(ckpts.save_dir).resolve()
     for name in (model_cfg.model.name, save_dir.name):
-        if "voxdub" not in name.lower() or "librispeech_pretrained" not in name:
-            raise ValueError("Use dedicated LibriSpeech VoxDub run and checkpoint names")
+        if "voxdub" not in name.lower() or "_scratch_" not in name:
+            raise ValueError("Use dedicated scratch VoxDub run and checkpoint names")
     if any(save_dir.glob("*.pt")) or any(save_dir.glob("*.safetensors")):
-        raise RuntimeError(f"Fresh S2c initialization requires a directory without existing weights: {save_dir}")
+        raise RuntimeError(f"Scratch initialization requires a directory without existing weights: {save_dir}")
     if model_cfg.model.repa_lambda != 0.1:
         raise ValueError("Expected the VoxDub WavLM REPA objective")
     root = Path(data.cache_root).resolve(strict=True)
@@ -233,11 +233,6 @@ def main(model_cfg):
         local_vocoder_path="",
         model_cfg_dict=OmegaConf.to_container(model_cfg, resolve=True),
         ema_kwargs=model_cfg.ema,
-        parent_contract_path=model_cfg.ckpts.parent_contract_path,
-        expected_parent_sha256=model_cfg.ckpts.expected_parent_sha256,
-        expected_parent_size=model_cfg.ckpts.expected_parent_size,
-        expected_parent_contract_sha256=model_cfg.ckpts.expected_parent_contract_sha256,
-        expected_parent_update=model_cfg.ckpts.expected_parent_update,
         initialization_mode=model_cfg.ckpts.initialization_mode,
         ctc_target_lambda=model_cfg.model.ctc_lambda,
         ctc_warmup_start=model_cfg.model.ctc_warmup_start,
@@ -254,7 +249,7 @@ def main(model_cfg):
             "project_dir": str(Path.cwd()),
             "config": OmegaConf.to_container(model_cfg, resolve=True),
             "speaker_cache_metadata": speaker_metadata,
-            "initialization": "LibriSpeech S2c audio EMA at 70k, fresh optimizer, VoxDub update 0",
+            "initialization": "Scratch MMDiT with native initialization, fresh optimizer, EMA step 0, VoxDub update 0",
             "speaker_condition": "L2 CAM++ -> zero-initialized bias-free Linear(192,768), blocks 12..17",
             "seed": int(model_cfg.seed),
             "tensorboard_logdir": str(Path("runs", exp_name).resolve()),
@@ -282,8 +277,7 @@ def main(model_cfg):
             f"repa_lambda={repa_lambda}",
             flush=True,
         )
-    trainer.finetune(
-        model_cfg.ckpts.pretrained_path,
+    trainer.train(
         train_dataset,
         num_workers=model_cfg.datasets.num_workers,
         resumable_with_seed=int(model_cfg.seed),
