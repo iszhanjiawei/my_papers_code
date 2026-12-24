@@ -381,6 +381,7 @@ class CFM_VT(CFM):
             # Use the final prompt dropout, including all-condition dropout.
             drop_speaker=drop_audio_cond,
             return_repa=use_repa,
+            return_ctc=self.ctc_lambda > 0,
         )
         if use_repa:
             pred, intermediates_ctc, repa_projection = transformer_outputs

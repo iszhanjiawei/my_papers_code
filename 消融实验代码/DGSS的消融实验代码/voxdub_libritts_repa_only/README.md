@@ -1,6 +1,16 @@
-# AlignDiT VoxDub 80h 单人配音
+# VoxDub 80h DGSS 消融 · 仅启用 REPA
 
 本目录是独立的 VoxDub 实验副本。训练使用本地 `src` 中的模型、加载器和独立的 [VoxDub 配置](src/aligndit/config/finetune_voxdub_repa.yaml)。下方上游说明以及目录里早期的 CelebV-Dub 训练和评测记录仅用于追溯。
+
+## 单卡试跑
+
+在本目录选择一张空闲卡，使用真实 VoxDub 批次和 LibriTTS 50k EMA 测试四次优化器更新。测试分别取第 1、10,000、10,001、30,000 步的 CTC 系数，检查每个辅助头的调用次数、梯度和损失。试跑记录使用独立的 smoke 名称，测试权重不参与正式训练。
+
+```bash
+source env.sh
+bash scripts/start_voxdub_repa_tensorboard.sh
+CUDA_VISIBLE_DEVICES=0 ACCELERATE_MIXED_PRECISION=bf16 HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src "${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python" -u scripts/check_voxdub_dgss.py
+```
 
 ## 四卡训练
 
@@ -18,11 +28,11 @@ setsid env CUDA_VISIBLE_DEVICES=0,1,2,3 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 OMP_
 echo "$!" > logs/train_voxdub_150k_last5k.pid
 ```
 
-- 训练只读取 `/zjw524/datasets/voxdub_80h/features/aligndit_v1/manifests/train.jsonl` 的 51,994 条记录。验证集 345 条和测试集 672 条单独保留。使用同条分离人声的 CAM++ 声纹和 WavLM-Base+ 第 12 层特征。
+- 训练只读取 `/zjw524/datasets/voxdub_80h/features/aligndit_v1/manifests/train.jsonl` 的 51,994 条记录。验证集 345 条和测试集 672 条单独保留。使用同条分离人声的 CAM++ 声纹。
 - 从 LibriTTS 第 50,000 步 EMA 初始化，保留原有 159 字符映射及其预训练权重迁移方式。VoxDub 的更新计数从 0 开始。四卡 BF16，每卡 3,600 帧，最多 32 条，种子 666。
-- 峰值学习率 5e-5，预热 20,000 步，原有 200 轮学习率计划，每轮 841 次更新。REPA 系数 0.1，前 10,000 步 CTC 系数为 0，之后线性升至 30,000 步时的 0.03。
+- 峰值学习率 5e-5，预热 20,000 步，原有 200 轮学习率计划，每轮 841 次更新。保留掩码流匹配主损失。两个 CTC 头都冻结并跳过前向计算。REPA 从第一步起使用系数 0.1，读取 WavLM-Base+ 第 12 层特征。
 - 每 5,000 步更新 `ckpts.save_dir/model_last.pt`，先写完同目录临时文件再替换。到 150,000 步额外保存唯一的编号权重 `model_150000.pt` 并停止。中断后重新执行同一启动命令，会从最近一次成功保存的模型、EMA、优化器、学习率调度器和步数继续。使用 `PYTHONPATH=src /zjw524/ENTER/envs/aligndit/bin/python scripts/check_voxdub_saves.py` 可在 CPU 上测试保存和恢复。
-- 训练日志位于 `logs/train_voxdub_150k_last5k.log`。TensorBoard 的 PID、端口和日志根目录记录在 `logs/tensorboard_voxdub_repa.json`，本次实验名包含 `voxdub_last5k`，损失事件位于本目录的 `runs/`。
+- 训练日志位于 `logs/train_voxdub_150k_last5k.log`。TensorBoard 的 PID、端口和日志根目录记录在 `logs/tensorboard_voxdub_repa.json`，本次实验名包含 `voxdub_dgss_repa_only`，损失事件位于本目录的 `runs/`。
 
 ---
 

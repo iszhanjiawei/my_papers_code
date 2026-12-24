@@ -17,3 +17,13 @@
 #   - python 用 os.environ.get("ROOT_PREFIX", "") 读取.
 # =====================================================================
 export ROOT_PREFIX="${ROOT_PREFIX:-}"
+
+# Keep Unix socket paths short and all runtime files on the persistent volume.
+export TMPDIR="${ROOT_PREFIX}/zjw524/tmp/dgss_repa_only_${UID}"
+export XDG_CACHE_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/logs/cache"
+export CUDA_CACHE_PATH="$XDG_CACHE_HOME/cuda"
+export TRITON_CACHE_DIR="$XDG_CACHE_HOME/triton"
+export NUMBA_CACHE_DIR="$XDG_CACHE_HOME/numba"
+export MPLCONFIGDIR="$XDG_CACHE_HOME/matplotlib"
+export HF_HOME="$XDG_CACHE_HOME/huggingface"
+mkdir -p -m 700 "$TMPDIR" "$XDG_CACHE_HOME"

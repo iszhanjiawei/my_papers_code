@@ -17,9 +17,10 @@ class SemanticVaeDirectC2SpeakerTrainer(SemanticVaeDirectC2CtcWarmupTrainer):
             raise FloatingPointError(f"Non-finite training loss: total={total}, components={loss_components}")
         projection = self.accelerator.unwrap_model(self.model).transformer.speaker_proj
         diagnostics["speaker_proj_weight_norm"] = projection.weight.detach().float().norm().item()
-        weighted_ctc = float(loss_components.get("ctc_loss", 0.0)) * self.current_ctc_lambda
-        diagnostics["ctc_weighted_loss"] = weighted_ctc
-        diagnostics["ctc_fraction_of_total"] = weighted_ctc / total if total > 0 else 0.0
+        if self.ctc_target_lambda > 0:
+            weighted_ctc = float(loss_components.get("ctc_loss", 0.0)) * self.current_ctc_lambda
+            diagnostics["ctc_weighted_loss"] = weighted_ctc
+            diagnostics["ctc_fraction_of_total"] = weighted_ctc / total if total > 0 else 0.0
         model = self.accelerator.unwrap_model(self.model)
         if model.repa_lambda > 0:
             projector = model.transformer.repa_projector
