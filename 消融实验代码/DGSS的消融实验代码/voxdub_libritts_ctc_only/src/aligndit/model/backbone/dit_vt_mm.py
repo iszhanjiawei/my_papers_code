@@ -862,6 +862,7 @@ class DiT_VT_MMDiT(DiT):
         cfg_infer: bool = False,  # cfg inference, pack cond & uncond forward
         cache: bool = False,
         return_repa: bool = False,
+        return_ctc: bool = True,
     ):
         batch, seq_len = x.shape[0], x.shape[1]
         video_len = video.shape[1]
@@ -1120,7 +1121,7 @@ class DiT_VT_MMDiT(DiT):
                 else:
                     x, v = mm_output
 
-            if not cache and layer_i in self.layer_map_ctc:  # hack
+            if return_ctc and not cache and layer_i in self.layer_map_ctc:
                 projector = self.projectors_ctc[self.layer_map_ctc[layer_i]]
                 z_tilde, z_lens = projector(x, lens)
                 intermediates_ctc[layer_i] = {"z_tilde": z_tilde, "z_lens": z_lens}
