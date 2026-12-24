@@ -34,26 +34,22 @@ classroom lectures, and wider shots of speakers on stage.
 \label{subsec:evaluation_metrics}
 
 \paragraph{Objective metrics.}
-We transcribe each dub with Whisper large-v3~\citep{radford2023whisper}
-(beam size 5), ignoring case and punctuation. Corpus \emph{word error
+We transcribe the dubs and the original recordings with Whisper
+large-v3~\citep{radford2023whisper} (beam size 5), ignoring case
+and punctuation. Corpus \emph{word error
 rate} (WER) is the total number of substitutions, deletions, and
 insertions divided by the total number of words in the scripts.
 We report WER as a percentage (lower is better).
 
-We assess voice and emotion against different recordings.
 \emph{Speaker similarity} (SPKSIM) is the cosine similarity between
-speaker embeddings of the dub and the reference, extracted with
+speaker embeddings of the dub and the reference utterance, extracted with
 WavLM-Large and ECAPA-TDNN~\citep{chen2022wavlm,desplanques2020ecapa}.
-\emph{Emotional similarity} (EMOSIM) is the cosine similarity between
-the emotion2vec+ Large class score vectors of the dub and the original
-target speech~\citep{ma2024emotion2vec}.
 
 For \emph{audiovisual synchronization} (AVSync)~\citep{choi2025aligndit},
 we pair the same mouth video with the dub and with the original
 speech. We average the framewise cosine similarity between their joint
-AV-HuBERT features~\citep{shi2022avhubert}. We average each similarity
-metric over utterances (higher is better). The same evaluators provide
-the RL rewards in Section~\ref{subsec:online_rl}.
+AV-HuBERT features~\citep{shi2022avhubert}. We average SPKSIM and
+AVSync over utterances. Higher values are better for both metrics.
 
 \paragraph{Subjective metrics.}
 Our planned mean opinion score (MOS) study follows
@@ -83,3 +79,106 @@ most 0.15 when all four dubs tie on WER. At inference, we use
 exponentially averaged weights and 32 Euler steps with a sway
 coefficient of $-1$. The guidance scale is 5 for text and reference
 speech jointly and 2 for video.
+
+\subsection{Performance Evaluations}
+\label{subsec:quantitative_evaluation}
+
+On both datasets, the reference voice comes from a different
+speaker than the one shown in the target video. We compare
+JointDub with
+HPMDubbing~\citep{cong2023hpmdubbing},
+StyleDubber~\citep{cong2024styledubber},
+Speaker2Dubber~\citep{zhang2024speaker2dubber},
+ProDubber~\citep{zhang2025produbber}, and
+AlignDiT~\citep{choi2025aligndit}. Table~\ref{tab:cross_speaker_objective}
+shows that JointDub achieves the lowest WER and the highest SPKSIM
+and AVSync among the six systems on both datasets.
+
+\begin{table*}[t]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l*{6}{c}@{}}
+\toprule
+& \multicolumn{3}{c}{CelebV-Dub} & \multicolumn{3}{c}{VoxDub-EN-80h} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Method & SPKSIM$\uparrow$ & WER (\%)$\downarrow$ & AVSync$\uparrow$
+       & SPKSIM$\uparrow$ & WER (\%)$\downarrow$ & AVSync$\uparrow$ \\
+\midrule
+Ground truth (GT) & 1.00 & 3.53 & 1.00 & 1.00 & 2.19 & 1.00 \\
+\midrule
+HPMDubbing     & 0.03 & 35.72 & 0.14 & 0.07 & 17.55 & 0.40 \\
+StyleDubber    & 0.12 & \underline{4.33} & 0.26 & 0.16 & 2.65 & 0.17 \\
+Speaker2Dubber & 0.11 & 17.75 & 0.20 & 0.16 & 4.07 & 0.12 \\
+ProDubber      & 0.19 & 12.83 & 0.12 & 0.26 & \underline{2.19} & 0.13 \\
+AlignDiT       & \underline{0.33} & 6.27 & \underline{0.45}
+               & \underline{0.48} & 3.71 & \underline{0.44} \\
+\midrule
+JointDub (ours) & \textbf{0.45} & \textbf{4.29} & \textbf{0.52}
+                & \textbf{0.56} & \textbf{2.16} & \textbf{0.48} \\
+\bottomrule
+\end{tabular*}
+\caption{Objective results for cross-speaker dubbing. The GT row
+reports WER on the original speech and uses 1.00 as the reference
+value for SPKSIM and AVSync. Arrows indicate the preferred direction.
+Bold and underlining mark the best and second-best scores among
+dubbing systems, respectively.}
+\label{tab:cross_speaker_objective}
+\end{table*}
+
+% Replace all MOS entries and their uncertainty terms after the listening
+% study, add MOS-Sync, and revise the caption and discussion together.
+\begin{table}[t]
+\centering
+\begingroup
+\fontsize{8}{9.5}\selectfont
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.2}
+\newcommand{\mosnumberfont}{\fontsize{7.5}{9.5}\selectfont}
+\newcommand{\mosmetric}[1]{\fontsize{8}{9.5}\selectfont #1$\uparrow$}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}c|*{2}{>{\mosnumberfont}c}|*{2}{>{\mosnumberfont}c}}
+\hline
+Dataset & \multicolumn{2}{c|}{CelebV-Dub} & \multicolumn{2}{c}{VoxDub-EN-80h} \\
+\hline
+Method & \mosmetric{MOS-N} & \mosmetric{MOS-S} & \mosmetric{MOS-N} & \mosmetric{MOS-S} \\
+\hline
+Ground truth   & 4.52\textpm{}0.13 & --- & 4.69\textpm{}0.07 & --- \\
+\hline
+HPMDubbing     & 3.57\textpm{}0.17 & 3.54\textpm{}0.12 & 3.77\textpm{}0.20 & 3.74\textpm{}0.13 \\
+StyleDubber    & 3.88\textpm{}0.14 & 3.90\textpm{}0.14 & 4.02\textpm{}0.11 & 4.06\textpm{}0.05 \\
+Speaker2Dubber & 3.92\textpm{}0.19 & 3.87\textpm{}0.14 & 4.10\textpm{}0.09 & 4.05\textpm{}0.11 \\
+ProDubber      & 3.31\textpm{}0.21 & 3.35\textpm{}0.12 & 3.50\textpm{}0.10 & 3.58\textpm{}0.11 \\
+AlignDiT       & 3.18\textpm{}0.13 & 3.24\textpm{}0.16 & 3.39\textpm{}0.21 & 3.32\textpm{}0.17 \\
+\hline
+JointDub (ours) & \textbf{4.03\textpm{}0.12} & \textbf{3.99\textpm{}0.08}
+                & \textbf{4.12\textpm{}0.07} & \textbf{4.07\textpm{}0.10} \\
+\hline
+\end{tabular*}
+\endgroup
+\caption{Subjective evaluation on CelebV-Dub and VoxDub-EN-80h.
+\textbf{Draft placeholders.} All scores and $\pm$ terms are illustrative
+pending the listening study.}
+\label{tab:cross_speaker_mos}
+\end{table}
+
+\paragraph{Results on CelebV-Dub.}
+JointDub achieves a WER of 4.29\%, compared with 4.33\% for
+StyleDubber and 3.53\% for the original recordings. AlignDiT
+is the strongest baseline for speaker similarity and audiovisual
+synchrony. JointDub improves on AlignDiT in both SPKSIM
+(0.45 vs.\ 0.33) and AVSync (0.52 vs.\ 0.45).
+
+\paragraph{Results on VoxDub-EN-80h.}
+The WERs of JointDub (2.16\%) and ProDubber (2.19\%) are both
+close to that of the original recordings (2.19\%). The two
+systems differ more in how closely they match the reference voice
+and follow the speaker's lip movements. JointDub scores 0.56 on
+SPKSIM and 0.48 on AVSync, compared with 0.26 and 0.13 for
+ProDubber. Relative to AlignDiT, the strongest baseline on these
+two metrics, JointDub gains 0.08 in SPKSIM and 0.04 in AVSync.
+
+\paragraph{Subjective evaluation.}
+Our planned listening study will test whether the gains in SPKSIM
+and AVSync translate into higher listener ratings of voice
+similarity and lip synchrony. Table~\ref{tab:cross_speaker_mos}
+contains placeholders for naturalness and voice similarity.

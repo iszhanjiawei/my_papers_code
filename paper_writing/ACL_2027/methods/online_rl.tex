@@ -9,9 +9,11 @@ Gaussian noise (Figure~\ref{fig:jointdub}(c)).
 
 \paragraph{Decoupled reward normalization.}
 For candidate $i$, we measure script fidelity by $1-\mathrm{WER}$,
-where WER is the fraction of word errors in the utterance. We also score
-lip synchrony (AVSync), speaker similarity (SPKSIM), and emotional
-similarity (EMOSIM). A large spread in one reward can obscure differences
+where WER is the fraction of word errors in the utterance. We also reward
+lip synchrony (AVSync) and speaker similarity (SPKSIM). During
+post-training, an auxiliary reward encourages consistency with the
+original speaker's emotional delivery.
+A large spread in one reward can obscure differences
 in the others~\citep{liu2026gdpo,wen2026rldubber}.
 We therefore scale each reward $r_{im}$ by its standard deviation $s_m$
 across the minibatch, then standardize the combined score within each
