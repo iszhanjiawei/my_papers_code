@@ -61,8 +61,12 @@ if len(set(steps)) != 1 or steps[0] * cfg.optim.epochs < cfg.optim.run_until_upd
 print(f"VoxDub training in {Path.cwd()}, batches per rank {steps}, stop at {cfg.optim.run_until_update}")
 print(f"Training manifest {dataset.manifest_path}, checkpoints {cfg.ckpts.save_dir}")
 batch = dataset.collate_fn([dataset[i] for i in (0, len(dataset) // 2, len(dataset) - 1)])
+for key in ("repa_features", "repa_feature_lengths"):
+    if (key in batch) != (cfg.model.repa_lambda > 0):
+        raise RuntimeError(f"Unexpected {key} presence for the selected DGSS variant")
 print(f"VoxDub preflight passed: {len(dataset)} rows, latent batch {tuple(batch['mel'].shape)}, "
-      f"video batch {tuple(batch['video'].shape)}, teacher batch {tuple(batch['repa_features'].shape)}")
+      f"video batch {tuple(batch['video'].shape)}, ctc_target={cfg.model.ctc_lambda}, "
+      f"repa_lambda={cfg.model.repa_lambda}, WavLM features={'repa_features' in batch}")
 run_name = f"{cfg.model.name}_{cfg.model.audio_representation.name}_{cfg.datasets.name}_{cfg.model.tokenizer}"
 print(f"TensorBoard event directory: {Path('runs', run_name).resolve()}")
 PREFLIGHT

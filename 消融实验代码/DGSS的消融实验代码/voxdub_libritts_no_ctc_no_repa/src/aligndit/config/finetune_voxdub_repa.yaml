@@ -22,7 +22,7 @@ datasets:
   speaker_embedding_dim: 192
   speaker_embedding_model_id: iic/speech_campplus_sv_zh_en_16k-common_advanced
   speaker_embedding_checkpoint_sha256: 92f29b94e6948786a26778c9e302525d185bb08c8b9f5252ed98776902840199
-  repa_feature_cache_dir: ${datasets.cache_root}/wavlm
+  repa_feature_cache_dir: null
   repa_feature_dim: 768
   repa_model_id: microsoft/wavlm-base-plus
   repa_model_revision: 4c66d4806a428f2e922ccfa1a962776e232d487b
@@ -42,7 +42,7 @@ optim:
   bnb_optimizer: false
   run_until_update: 150000
 model:
-  name: AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_voxdub_last5k
+  name: AlignDiT_MMDiT_avt_joint_fixed_band_window13_av_va_libritts_pretrained_voxdub_dgss_no_ctc_no_repa
   tokenizer: char
   tokenizer_path: null
   backbone: DiT_VT_MMDiT
@@ -90,10 +90,10 @@ model:
     frame_rate: 40
     sample_rate: 16000
     hop_length: 400
-  ctc_lambda: 0.03
+  ctc_lambda: 0.0
   ctc_warmup_start: 10000
   ctc_warmup_end: 30000
-  repa_lambda: 0.1
+  repa_lambda: 0.0
 ema:
   beta: 0.999
 ckpts:
@@ -108,6 +108,6 @@ ckpts:
   save_per_updates: 150000
   keep_last_n_checkpoints: -1
   last_per_updates: 5000
-  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_40hz_VoxDub80h_char_last5k
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/${model.name}_40hz_VoxDub80h_char_last5k
   initialization_mode: libritts_text_audio
 seed: 666

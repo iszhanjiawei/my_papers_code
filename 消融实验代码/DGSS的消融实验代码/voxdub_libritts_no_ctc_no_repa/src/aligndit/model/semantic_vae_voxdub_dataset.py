@@ -197,9 +197,11 @@ class SemanticVaeVoxDubDataset(SemanticVaeCelebVDubDataset):
                 or speaker_coverage.get("split_counts") != expected_split_counts):
             raise RuntimeError("VoxDub CAM++ coverage must include its complete train/val/test inventory")
 
-        if repa_feature_cache_dir is None:
-            raise ValueError("The VoxDub REPA experiment requires train-split WavLM features")
         self.repa_feature_dim = repa_feature_dim
+        if repa_feature_cache_dir is None:
+            self.repa_feature_cache_dir = None
+            self.repa_feature_contract = None
+            return
         self.repa_feature_cache_dir = Path(repa_feature_cache_dir).resolve(strict=True)
         repa_metadata = validate_repa_cache_metadata(
             self.repa_feature_cache_dir, expected_manifest_sha256=expected_manifest_sha256,

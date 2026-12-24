@@ -188,10 +188,13 @@ def _validate_model(model, config):
     for key, value in {"repa_layer": 9, "repa_target_dim": 768}.items():
         if arch.get(key) != value or getattr(backbone, key, None) != value:
             raise ValueError(f"Instantiated REPA model/configuration mismatch: {key}")
-    if arch.get("repa_projector_dim") != 2048 or float(config["model"].get("repa_lambda", 0.0)) != 0.1:
-        raise ValueError("LibriTTS transfer requires the pinned REPA projector and loss weight")
-    if getattr(model, "repa_lambda", None) != 0.1:
-        raise ValueError("Instantiated CFM must enable REPA with lambda=0.1")
+    # Retain the baseline tensor layout even when an auxiliary head is frozen.
+    if arch.get("repa_projector_dim") != 2048:
+        raise ValueError("LibriTTS transfer requires the pinned REPA projector layout")
+    for key, allowed in (("repa_lambda", (0.0, 0.1)), ("ctc_lambda", (0.0, 0.03))):
+        weight = config["model"][key]
+        if weight not in allowed or getattr(model, key, None) != weight:
+            raise ValueError(f"DGSS weight mismatch during LibriTTS transfer: {key}")
 
 
 def validate_repa_transfer_keys(source, target) -> list[str]:
@@ -283,7 +286,9 @@ def load_libritts_ema_into_model(model, checkpoint_path, model_cfg, *, verify_ch
         "source_text_audio_only": True, "target_text_audio_only": False,
         "intentional_runtime_changes": ["AT to AVT", "restore original fixed-13 soft Gaussian prior",
                                         "retain downstream text_mask_padding=False and checkpoint_activations=False",
-                                        "add reference WavLM-Base+ REPA loss at fixed lambda 0.1 on block 9"],
+                                        "apply the configured VoxDub auxiliary supervision"],
+        "target_ctc_lambda": config["model"]["ctc_lambda"],
+        "target_repa_lambda": config["model"]["repa_lambda"],
         "source_ctc_lambda": contract["model"]["ctc_lambda"],
         "visual_weights_pretrained": False, "ctc_weights_pretrained": False,
         "speaker_weights_pretrained": True, "optimizer_restored": False, "downstream_initial_update": 0,

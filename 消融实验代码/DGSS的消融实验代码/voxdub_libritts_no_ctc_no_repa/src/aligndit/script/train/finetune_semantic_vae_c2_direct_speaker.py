@@ -1,4 +1,4 @@
-"""Train the isolated VoxDub 80h fixed-13 REPA model."""
+"""Train the LibriTTS-initialized VoxDub DGSS ablation."""
 
 import json
 import math
@@ -85,12 +85,20 @@ def validate_voxdub_config_ready(model_cfg):
         raise ValueError("VoxDub saves model_last.pt every 5000 updates and model_150000.pt at the end")
     if data.name != VOXDUB_DATASET_NAME:
         raise ValueError("This experiment only trains VoxDub80h")
-    if "voxdub" not in Path(model_cfg.ckpts.save_dir).resolve().name.lower():
-        raise ValueError("VoxDub requires its own checkpoint directory")
-    if "voxdub" not in model_cfg.model.name.lower() or model_cfg.model.repa_lambda != 0.1:
-        raise ValueError("Expected a VoxDub run with the WavLM REPA objective")
+    if ckpts.initialization_mode != "libritts_text_audio" or ckpts.expected_parent_update != 50_000:
+        raise ValueError("DGSS ablations require the LibriTTS 50k EMA")
+    if (model_cfg.model.ctc_lambda, model_cfg.model.repa_lambda) != (0.0, 0.0):
+        raise ValueError("The no_ctc_no_repa ablation requires CTC=0.0 and REPA=0.0")
+    for name in (model_cfg.model.name, Path(ckpts.save_dir).resolve().name):
+        if "voxdub_dgss_no_ctc_no_repa" not in name:
+            raise ValueError("Use a dedicated voxdub_dgss_no_ctc_no_repa run and checkpoint directory")
     root = Path(data.cache_root).resolve(strict=True)
-    for field, relative in (("speaker_embedding_cache_dir", "camp"), ("repa_feature_cache_dir", "wavlm")):
+    caches = [("speaker_embedding_cache_dir", "camp")]
+    if model_cfg.model.repa_lambda > 0:
+        caches.append(("repa_feature_cache_dir", "wavlm"))
+    elif data.repa_feature_cache_dir is not None:
+        raise ValueError("Disable the WavLM cache when REPA is disabled")
+    for field, relative in caches:
         if Path(data[field]).resolve(strict=True) != root / relative:
             raise ValueError(f"{field} must belong to the selected VoxDub cache")
     return validate_voxdub_ready(
@@ -175,8 +183,6 @@ def main(model_cfg):
     if float(model_cfg.optim.learning_rate) != 5e-5:
         raise RuntimeError("Direct-C2 CTC-warmup experiment requires the requested global learning rate 5e-5")
     ctc_lambda = float(model_cfg.model.ctc_lambda)
-    if not math.isfinite(ctc_lambda) or ctc_lambda <= 0:
-        raise RuntimeError("Direct-C2 CTC-warmup experiment requires a finite positive ctc_lambda")
     if int(model_cfg.model.ctc_warmup_start) != 10_000 or int(model_cfg.model.ctc_warmup_end) != 30_000:
         raise RuntimeError("Direct-C2 CTC-warmup experiment requires start=10000 and end=30000")
 
@@ -200,6 +206,12 @@ def main(model_cfg):
         ctc_lambda=model_cfg.model.ctc_lambda,
         repa_lambda=repa_lambda,
     )
+
+    # Keep strict LibriTTS transfer and inference compatible across the ablations.
+    if ctc_lambda == 0:
+        model.transformer.projectors_ctc.requires_grad_(False)
+    if repa_lambda == 0:
+        model.transformer.repa_projector.requires_grad_(False)
 
     trainer_cls = SemanticVaeFixedBandTrainer if temporal_band_enabled else SemanticVaeDirectC2SpeakerTrainer
     trainer = trainer_cls(
@@ -246,6 +258,7 @@ def main(model_cfg):
         save_dir.mkdir(parents=True, exist_ok=True)
         contract = {
             "experiment": str(model_cfg.model.name),
+            "dgss": {"variant": "no_ctc_no_repa", "ctc_target": ctc_lambda, "repa_weight": repa_lambda},
             "project_dir": str(Path.cwd()),
             "config": OmegaConf.to_container(model_cfg, resolve=True),
             "speaker_cache_metadata": speaker_metadata,
@@ -279,9 +292,7 @@ def main(model_cfg):
             "VoxDub80h train split validated: "
             f"records={len(train_dataset)}, CTC feasible={train_dataset.ctc_feasible_count}, "
             f"CTC zero_infinity-only={train_dataset.ctc_infeasible_count}; "
-            f"ctc_lambda=0 through update {model_cfg.model.ctc_warmup_start}, "
-            f"linear to {model_cfg.model.ctc_lambda} at update {model_cfg.model.ctc_warmup_end}; "
-            f"repa_lambda={repa_lambda}",
+            f"DGSS=no_ctc_no_repa, ctc_target={ctc_lambda}, repa_lambda={repa_lambda}",
             flush=True,
         )
     trainer.finetune(
