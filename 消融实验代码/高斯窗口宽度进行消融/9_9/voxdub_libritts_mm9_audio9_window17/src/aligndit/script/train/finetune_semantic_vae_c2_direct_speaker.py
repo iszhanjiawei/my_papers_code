@@ -1,4 +1,4 @@
-"""Train the isolated VoxDub 80h fixed-13 REPA model."""
+"""Train the isolated VoxDub 80h REPA model with a 17-frame Gaussian prior."""
 
 import json
 import math
