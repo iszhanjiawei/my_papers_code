@@ -1,4 +1,4 @@
-"""Train the isolated VoxDub 80h fixed-13 REPA model."""
+"""Train the isolated VoxDub 80h fixed-9 REPA model."""
 
 import json
 import math

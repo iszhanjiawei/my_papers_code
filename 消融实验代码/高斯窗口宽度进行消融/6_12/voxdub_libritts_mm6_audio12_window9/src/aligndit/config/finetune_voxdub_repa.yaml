@@ -42,7 +42,7 @@ optim:
   bnb_optimizer: false
   run_until_update: 150000
 model:
-  name: VoxDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus
+  name: VoxDub_mm6_audio12_avt_joint_fixed_band_window9_av_va_libritts_repa_wavlm_base_plus
   tokenizer: char
   tokenizer_path: null
   backbone: DiT_VT_MMDiT
@@ -78,7 +78,7 @@ model:
     temporal_band_audio_fps: 40.0
     temporal_band_video_fps: 40.0
     temporal_band_fixed_offset_seconds: 0.0
-    temporal_band_fixed_sigma_seconds: 0.15
+    temporal_band_fixed_sigma_seconds: 0.10
     temporal_band_bidirectional: true
     repa_layer: 4
     repa_target_dim: 768
@@ -107,6 +107,6 @@ ckpts:
   save_per_updates: 150000
   keep_last_n_checkpoints: -1
   last_per_updates: 5000
-  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/VoxDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus_40hz_last5k
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/VoxDub_mm6_audio12_avt_joint_fixed_band_window9_av_va_libritts_repa_wavlm_base_plus_40hz_last5k
   initialization_mode: libritts_text_audio
 seed: 666
