@@ -13,6 +13,7 @@ from hydra import compose, initialize_config_dir
 
 from aligndit.model.backbone.dit_vt_mm import DiTBlock, MMDiTBlock_AVT
 from aligndit.model.depth_allocation import CTC_INDICES, MM_LAYERS, REPA_LAYER
+from aligndit.model.fixed_temporal_band_contract import SIGMA_SECONDS, WINDOW_FRAMES
 from aligndit.script.eval.infer_celebvdub_semantic_vae_s1 import build_model
 from aligndit.script.train import finetune_semantic_vae_c2_direct_speaker as entry
 
@@ -47,6 +48,8 @@ class SmokeTrainer(entry.SemanticVaeFixedBandTrainer):
             for handle in handles:
                 handle.remove()
         assert len(self.results) == len(SCHEDULE)
+        assert torch.all(backbone.last_temporal_band_sigma_seconds == SIGMA_SECONDS)
+        assert torch.all(backbone.last_temporal_band_offset_seconds == 0)
         assert self.ema_model.step.item() == 50_000 + len(SCHEDULE)
         assert not torch.equal(initial, backbone.proj_out.weight)
         directory = Path(self.checkpoint_path)
@@ -67,10 +70,13 @@ class SmokeTrainer(entry.SemanticVaeFixedBandTrainer):
             speaker_embedding=sample["speaker_embedding"][None].to(device),
             steps=32, cfg_strength=5, cfg_strength_v=2, seed=0, sway_sampling_coef=-1, use_epss=True,
         )
+        assert torch.all(probe.transformer.last_temporal_band_sigma_seconds == SIGMA_SECONDS)
+        assert torch.all(probe.transformer.last_temporal_band_offset_seconds == 0)
         assert generated.shape == (1, frames, 64) and torch.isfinite(generated).all()
         assert torch.equal(generated[:, :prompt], cond)
         assert generated[:, prompt:].std().item() > 0
         report = {
+            "window_frames": WINDOW_FRAMES, "sigma_seconds": backbone.temporal_band.sigma_seconds,
             "mm_layers": MM_LAYERS, "audio_layers": 18 - MM_LAYERS,
             "parameters": sum(p.numel() for p in model.parameters()),
             "optimizer_steps": len(self.results), "ema_step": self.ema_model.step.item(),
