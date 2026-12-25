@@ -1,0 +1,112 @@
+# VoxDub 80h. Four GPUs produce 841 updates per epoch. Use the original 200-epoch LR schedule and stop at 150000.
+# Keep ROOT_PREFIX and dataset-root interpolation for shared storage.
+hydra:
+  run:
+    dir: ${ckpts.save_dir}/outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}
+datasets:
+  name: VoxDub80h
+  cache_root: ${oc.env:ROOT_PREFIX,''}/zjw524/datasets/voxdub_80h/features/aligndit_v1
+  manifest_path: ${datasets.cache_root}/manifests/train.jsonl
+  expected_manifest_sha256: 5db6324117452df54bf5d6f34d2de6c30c6fba33d8e8bdc66e451508152e7c76
+  expected_inventory_sha256: 971b85ac2f186d58e08b2646957b00a780dcd4f6a9fa99ac9f8419cf2f79f149
+  normalization_path: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/LibriSpeech_svae1000k_sample_seed666_fp32/state/latents/train_normalization.json
+  expected_normalization_sha256: 65b8ab93520b88dc12492fe6ffb471d510bb77502d59d17eaa81e78e3d02c3f6
+  vocab_path: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/CelebVDub_char/vocab.txt
+  expected_vocab_sha256: 225df7792c4ade59e3de39789b36fdf735e1b30ed96b4456d2d27df0d86a875d
+  expected_record_count: 51994
+  batch_size_per_gpu: 3600
+  batch_size_type: frame
+  max_samples: 32
+  num_workers: 16
+  speaker_embedding_cache_dir: ${datasets.cache_root}/camp
+  speaker_embedding_dim: 192
+  speaker_embedding_model_id: iic/speech_campplus_sv_zh_en_16k-common_advanced
+  speaker_embedding_checkpoint_sha256: 92f29b94e6948786a26778c9e302525d185bb08c8b9f5252ed98776902840199
+  repa_feature_cache_dir: ${datasets.cache_root}/wavlm
+  repa_feature_dim: 768
+  repa_model_id: microsoft/wavlm-base-plus
+  repa_model_revision: 4c66d4806a428f2e922ccfa1a962776e232d487b
+  repa_checkpoint_sha256: 3bb273a6ace99408b50cfc81afdbb7ef2de02da2eab0234e18db608ce692fe51
+  repa_teacher_layer: 12
+  voxdub_split_counts:
+    train: 51994
+    val: 345
+    test: 672
+  voxdub_ctc_infeasible_count: 0
+optim:
+  epochs: 200
+  learning_rate: 5.0e-05
+  num_warmup_updates: 20000
+  grad_accumulation_steps: 1
+  max_grad_norm: 1.0
+  bnb_optimizer: false
+  run_until_update: 150000
+model:
+  name: VoxDub_mm9_audio9_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus
+  tokenizer: char
+  tokenizer_path: null
+  backbone: DiT_VT_MMDiT
+  arch:
+    dim: 768
+    depth: 18
+    heads: 12
+    ff_mult: 2
+    text_dim: 512
+    text_mask_padding: false
+    qk_norm: rms_norm
+    conv_layers: 4
+    pe_attn_head: 1
+    attn_mask_enabled: true
+    checkpoint_activations: false
+    use_conformer: true
+    # Zero-based DGSS taps. The second CTC head reads the first audio-only block.
+    layer_indices_ctc: [4, 9]
+    ctc_sampling_ratios:
+    - 1
+    - 1
+    n_mm_layers: 9
+    n_text_layers: 9
+    prompt_isolated_ca: false
+    audio_video_ratio: 1
+    video_dim: 1024
+    video_rope_scaled: false
+    text_joint_attention: true
+    speaker_dim: 192
+    speaker_condition_start_layer: 9
+    temporal_band_enabled: true
+    temporal_band_mode: fixed
+    temporal_band_audio_fps: 40.0
+    temporal_band_video_fps: 40.0
+    temporal_band_fixed_offset_seconds: 0.0
+    temporal_band_fixed_sigma_seconds: 0.15
+    temporal_band_bidirectional: true
+    repa_layer: 7
+    repa_target_dim: 768
+    repa_projector_dim: 2048
+  audio_representation:
+    name: semantic_vae_40hz
+    channels: 64
+    frame_rate: 40
+    sample_rate: 16000
+    hop_length: 400
+  ctc_lambda: 0.03
+  ctc_warmup_start: 10000
+  ctc_warmup_end: 30000
+  repa_lambda: 0.1
+ema:
+  beta: 0.999
+ckpts:
+  pretrained_path: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/alignDiT_idea6/libriSpeech_LibriTTS_pretrained_models/model_00050000.pt
+  expected_parent_sha256: 4ee7dd9e1377728a042e75ebbbe70c2a12cd830c9b078afe13ebca289d03503c
+  expected_parent_size: 5048750348
+  expected_parent_update: 50000
+  parent_contract_path: null
+  expected_parent_contract_sha256: 88e16bfe6a0c393bd4236e70a1bebd824713cc00c06bbb709e3a530d433f236f
+  logger: tensorboard
+  log_samples: false
+  save_per_updates: 150000
+  keep_last_n_checkpoints: -1
+  last_per_updates: 5000
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/VoxDub_mm9_audio9_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus_40hz_last5k
+  initialization_mode: libritts_text_audio
+seed: 666
