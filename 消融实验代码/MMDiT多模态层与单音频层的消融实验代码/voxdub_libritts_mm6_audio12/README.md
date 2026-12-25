@@ -1,6 +1,26 @@
-# AlignDiT VoxDub 80h 单人配音
+# VoxDub 80h 深度消融 · 6 层多模态 + 12 层纯音频
 
 本目录是独立的 VoxDub 实验副本。训练使用本地 `src` 中的模型、加载器和独立的 [VoxDub 配置](src/aligndit/config/finetune_voxdub_repa.yaml)。下方上游说明以及目录里早期的 CelebV-Dub 训练和评测记录仅用于追溯。
+
+## 实验设置
+
+主干共 18 层。第 1 至 6 层执行音频、视频、文本联合注意力，第 7 至 18 层只更新音频并注入 CAM++ 条件。CTC 读取第 4、7 层，REPA 读取第 5 层。文中层号从 1 开始，[配置与校验](src/aligndit/model/depth_allocation.py)从 0 开始。
+
+预训练模型为原始 12+6 的 LibriTTS 50k EMA。迁移保留全部 18 层音频路径，严格排除第 7 至 12 层中缺省的文本和视频分支，共 192 个张量。迁移 610 个张量时按词表重排其中 5 个，另有 6 个 REPA 投影头张量独立初始化。具体清单见权重目录的 `parent_migration.json`。推理时保留同目录的 `speaker_training_contract.json`，加载器会检查层数和监督位置。
+
+## 单卡自检
+
+从项目根目录执行下列命令。先选一张空闲 GPU。自检在独立目录训练 4 步，其中仅 CTC 系数依次取正式训练第 1、10000、10001、30000 步的值。它会检查监督位置、损失与梯度，保存并严格重载 EMA，用一条训练样本做 32 步采样验证。检查通过后清理自检权重，保留 `logs/smoke_*/*/smoke.json` 和 `runs/smoke_*` 的曲线。
+
+```bash
+source env.sh
+mkdir -p logs
+bash scripts/start_voxdub_repa_tensorboard.sh
+setsid env PYTHONPATH=src CUDA_VISIBLE_DEVICES=0 ACCELERATE_MIXED_PRECISION=bf16 \
+  "${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python" -u scripts/check_voxdub_depth.py \
+  > logs/depth_smoke.log 2>&1 < /dev/null &
+echo "$!" > logs/depth_smoke.pid
+```
 
 ## 四卡训练
 
@@ -19,10 +39,10 @@ echo "$!" > logs/train_voxdub_150k_last5k.pid
 ```
 
 - 训练只读取 `/zjw524/datasets/voxdub_80h/features/aligndit_v1/manifests/train.jsonl` 的 51,994 条记录。验证集 345 条和测试集 672 条单独保留。使用同条分离人声的 CAM++ 声纹和 WavLM-Base+ 第 12 层特征。
-- 从 LibriTTS 第 50,000 步 EMA 初始化，保留原有 159 字符映射及其预训练权重迁移方式。VoxDub 的更新计数从 0 开始。四卡 BF16，每卡 3,600 帧，最多 32 条，种子 666。
+- 从 LibriTTS 第 50,000 步 EMA 初始化，保留原有 159 字符映射。VoxDub 的更新计数从 0 开始。四卡 BF16，每卡 3,600 帧，最多 32 条，种子 666。
 - 峰值学习率 5e-5，预热 20,000 步，原有 200 轮学习率计划，每轮 841 次更新。REPA 系数 0.1，前 10,000 步 CTC 系数为 0，之后线性升至 30,000 步时的 0.03。
 - 每 5,000 步更新 `ckpts.save_dir/model_last.pt`，先写完同目录临时文件再替换。到 150,000 步额外保存唯一的编号权重 `model_150000.pt` 并停止。中断后重新执行同一启动命令，会从最近一次成功保存的模型、EMA、优化器、学习率调度器和步数继续。使用 `PYTHONPATH=src /zjw524/ENTER/envs/aligndit/bin/python scripts/check_voxdub_saves.py` 可在 CPU 上测试保存和恢复。
-- 训练日志位于 `logs/train_voxdub_150k_last5k.log`。TensorBoard 的 PID、端口和日志根目录记录在 `logs/tensorboard_voxdub_repa.json`，本次实验名包含 `voxdub_last5k`，损失事件位于本目录的 `runs/`。
+- 训练日志位于 `logs/train_voxdub_150k_last5k.log`。TensorBoard 的 PID、端口和日志根目录记录在 `logs/tensorboard_voxdub_repa.json`，本次实验名包含 `mm6_audio12`，损失事件位于本目录的 `runs/`。
 
 ---
 

@@ -11,6 +11,7 @@ from accelerate.utils import set_seed
 from omegaconf import OmegaConf
 
 from aligndit.model.cfm_vt import CFM_VT
+from aligndit.model.depth_allocation import MM_LAYERS, REPA_LAYER, validate_depth_allocation
 from aligndit.model.fixed_temporal_band_contract import (
     make_fixed_band_contract,
     validate_fixed_band_training_config,
@@ -47,7 +48,7 @@ def validate_repa_training_config(model_cfg):
         return None
     expected = {
         "model.repa_lambda": 0.1,
-        "model.arch.repa_layer": 9,
+        "model.arch.repa_layer": REPA_LAYER,
         "model.arch.repa_target_dim": 768,
         "model.arch.repa_projector_dim": 2048,
         "datasets.repa_feature_dim": 768,
@@ -80,6 +81,11 @@ def validate_repa_training_config(model_cfg):
 def validate_voxdub_config_ready(model_cfg):
     data = model_cfg.datasets
     ckpts = model_cfg.ckpts
+    validate_depth_allocation(model_cfg.model.arch)
+    if not model_cfg.model.arch.temporal_band_enabled or ckpts.initialization_mode != "libritts_text_audio":
+        raise ValueError("Depth ablations require the fixed AVT band and LibriTTS EMA initialization")
+    if model_cfg.model.ctc_lambda != 0.03:
+        raise ValueError("Depth ablations retain the 0.03 CTC target weight")
     if (model_cfg.optim.run_until_update != 150_000 or ckpts.save_per_updates != 150_000
             or ckpts.last_per_updates != 5_000 or ckpts.keep_last_n_checkpoints == 0):
         raise ValueError("VoxDub saves model_last.pt every 5000 updates and model_150000.pt at the end")
@@ -163,8 +169,6 @@ def main(model_cfg):
     speaker_dim = int(model_arc.speaker_dim)
     if speaker_dim != 192 or speaker_dim != int(model_cfg.datasets.speaker_embedding_dim):
         raise ValueError("CAM++ model and dataset must both use speaker_embedding_dim=192")
-    if int(model_arc.speaker_condition_start_layer) != 12:
-        raise ValueError("Speaker conditioning must start at zero-based block 12")
     speaker_metadata = validate_speaker_cache_metadata(
         model_cfg.datasets.speaker_embedding_cache_dir,
         expected_dim=speaker_dim,
@@ -241,7 +245,6 @@ def main(model_cfg):
     set_seed(int(model_cfg.seed) + trainer.accelerator.process_index)
     train_dataset = dataset_from_config(model_cfg)
     if trainer.is_main:
-        libritts_parent = model_cfg.ckpts.get("initialization_mode", "s2c") == "libritts_text_audio"
         save_dir = Path(model_cfg.ckpts.save_dir)
         save_dir.mkdir(parents=True, exist_ok=True)
         contract = {
@@ -250,13 +253,11 @@ def main(model_cfg):
             "config": OmegaConf.to_container(model_cfg, resolve=True),
             "speaker_cache_metadata": speaker_metadata,
             "initialization": (
-                "complete LibriTTS text/audio/speaker 50k EMA; vocabulary rows mapped to unchanged CelebVDub IDs; "
-                "new optimizer/update counter; carry parent EMA step"
-                if libritts_parent else "same S2c 70k EMA parent as Direct-C2, new optimizer/update counter"
+                f"LibriTTS 50k EMA, all 18 audio paths and first {MM_LAYERS} text/video branches, "
+                "vocabulary rows remapped, fresh REPA head and optimizer, carry parent EMA step"
             ),
             "speaker_condition": (
-                "L2 CAM++ -> LibriTTS-pretrained bias-free Linear(192,768), blocks 12..17"
-                if libritts_parent else "L2 CAM++ -> zero-initialized bias-free Linear(192,768), blocks 12..17"
+                f"L2 CAM++ -> LibriTTS-pretrained bias-free Linear(192,768), zero-based blocks {MM_LAYERS}..17"
             ),
             "seed": int(model_cfg.seed),
             "tensorboard_logdir": str(Path("runs", exp_name).resolve()),

@@ -42,7 +42,7 @@ optim:
   bnb_optimizer: false
   run_until_update: 150000
 model:
-  name: AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_voxdub_last5k
+  name: VoxDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus
   tokenizer: char
   tokenizer_path: null
   backbone: DiT_VT_MMDiT
@@ -59,21 +59,20 @@ model:
     attn_mask_enabled: true
     checkpoint_activations: false
     use_conformer: true
-    layer_indices_ctc:
-    - 6
-    - 12
+    # Zero-based DGSS taps. The second CTC head reads the first audio-only block.
+    layer_indices_ctc: [3, 6]
     ctc_sampling_ratios:
     - 1
     - 1
-    n_mm_layers: 12
-    n_text_layers: 12
+    n_mm_layers: 6
+    n_text_layers: 6
     prompt_isolated_ca: false
     audio_video_ratio: 1
     video_dim: 1024
     video_rope_scaled: false
     text_joint_attention: true
     speaker_dim: 192
-    speaker_condition_start_layer: 12
+    speaker_condition_start_layer: 6
     temporal_band_enabled: true
     temporal_band_mode: fixed
     temporal_band_audio_fps: 40.0
@@ -81,7 +80,7 @@ model:
     temporal_band_fixed_offset_seconds: 0.0
     temporal_band_fixed_sigma_seconds: 0.15
     temporal_band_bidirectional: true
-    repa_layer: 9
+    repa_layer: 4
     repa_target_dim: 768
     repa_projector_dim: 2048
   audio_representation:
@@ -108,6 +107,6 @@ ckpts:
   save_per_updates: 150000
   keep_last_n_checkpoints: -1
   last_per_updates: 5000
-  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_40hz_VoxDub80h_char_last5k
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/VoxDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus_40hz_last5k
   initialization_mode: libritts_text_audio
 seed: 666
