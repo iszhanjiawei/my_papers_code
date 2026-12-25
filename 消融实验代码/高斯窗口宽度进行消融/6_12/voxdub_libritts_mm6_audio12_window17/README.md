@@ -1,8 +1,10 @@
-# VoxDub 80h 深度消融 · 6 层多模态 + 12 层纯音频
+# VoxDub 80h 高斯窗口消融 · 17 帧 · 6 层多模态 + 12 层纯音频
 
 本目录是独立的 VoxDub 实验副本。训练使用本地 `src` 中的模型、加载器和独立的 [VoxDub 配置](src/aligndit/config/finetune_voxdub_repa.yaml)。下方上游说明以及目录里早期的 CelebV-Dub 训练和评测记录仅用于追溯。
 
 ## 实验设置
+
+音频和视频特征均为 40 Hz。双向 A↔V 高斯先验的 σ 为 200 ms，±1σ 覆盖中心帧和前后各 8 帧，共 17 帧。窗口外保留高斯尾部。实验名和权重目录含 `window17`。
 
 主干共 18 层。第 1 至 6 层执行音频、视频、文本联合注意力，第 7 至 18 层只更新音频并注入 CAM++ 条件。CTC 读取第 4、7 层，REPA 读取第 5 层。文中层号从 1 开始，[配置与校验](src/aligndit/model/depth_allocation.py)从 0 开始。
 
