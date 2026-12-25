@@ -17,3 +17,12 @@
 #   - python 用 os.environ.get("ROOT_PREFIX", "") 读取.
 # =====================================================================
 export ROOT_PREFIX="${ROOT_PREFIX:-}"
+
+# Persist temporary files outside the long snapshot path (Unix socket limit).
+export TMPDIR="${ROOT_PREFIX}/zjw524/tmp/voxdub_mm9_audio9_${UID}"
+export TEMP="$TMPDIR" TMP="$TMPDIR"
+export XDG_CACHE_HOME="${ROOT_PREFIX}/zjw524/cache" PYTHONDONTWRITEBYTECODE=1
+export CUDA_CACHE_PATH="$XDG_CACHE_HOME/cuda" TORCH_HOME="$XDG_CACHE_HOME/torch"
+export HF_HOME="$XDG_CACHE_HOME/huggingface" NUMBA_CACHE_DIR="$XDG_CACHE_HOME/numba"
+export MPLCONFIGDIR="$XDG_CACHE_HOME/matplotlib" WANDB_MODE=disabled
+mkdir -p -m 700 "$TMPDIR" "$XDG_CACHE_HOME"
