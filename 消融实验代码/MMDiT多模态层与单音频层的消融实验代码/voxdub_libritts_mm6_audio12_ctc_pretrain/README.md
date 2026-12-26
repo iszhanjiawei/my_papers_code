@@ -1,3 +1,33 @@
+# LibriTTS 6+12 双层 CTC 微调
+
+本副本从 LibriSpeech S2c 70k EMA 初始化，使用 LibriTTS train-clean-100 和 train-clean-360 的完整缓存，训练和验证分别有 147,154 和 2,582 条，二者的说话人互不重叠。正式运行名为 `LibriTTS_mm6_audio12_ctc7_12_50k`。
+
+前 6 层联合建模文本与音频，后 12 层只更新音频并接收 CAM++ 说话人条件。训练期间禁用视频和 REPA。第 7 和 12 层分别使用 40 Hz 字符 CTC 监督。[配置](src/aligndit/config/pretrain_libritts_text_audio.yaml) 中的层号从 0 开始。第 1 至 5,000 次优化器更新只训练 flow，第 5,001 至 15,000 步将两头平均损失的系数从 0 线性增加至 0.03，随后保持到第 50,000 步。4 卡各使用最多 2,400 帧，累积两次再更新，合计每次更新最多 19,200 帧。学习率峰值为 5e-5，EMA 衰减系数为 0.999。
+
+## 运行与恢复
+
+进入本目录，使用本机 aligndit 环境。下面的单卡自检只计算损失与梯度，使用真实缓存与 S2c 权重，不执行优化器更新。
+
+```bash
+source env.sh
+mkdir -p logs
+CUDA_VISIBLE_DEVICES=0 PYTHONPATH=src "${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python" -Bu scripts/check_libritts_ctc.py
+```
+
+正式训练与恢复使用相同命令。启动器会复用当前项目的 TensorBoard，读取本次实验的 latest.json 并核对完整的训练配置和权重。若进程仍在运行，文件锁会拒绝重复启动。
+
+```bash
+mkdir -p logs
+setsid env PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=0,1,2,3 bash scripts/train_libritts_ctc.sh >>logs/train_libritts_ctc.log 2>&1 < /dev/null &
+```
+
+- 训练进程与日志保存在 `logs/train_libritts_ctc.pid` 和 `logs/train_libritts_ctc.log`。
+- TensorBoard 读取 `runs/`，选择 `LibriTTS_mm6_audio12_ctc7_12_50k`。端口与 PID 见 `logs/tensorboard_libritts_ctc.json`。预热期间两路 CTC 显示 0。
+- 权重目录为 `${ROOT_PREFIX}/zjw524/projects/data/ckpts/LibriTTS_mm6_audio12_ctc7_12_50k`。每 1,000 步做完整验证并保存模型、EMA、优化器、调度器和各进程的随机状态，保留最近三份。训练完成后使用 `model_00050000.pt` 的 `ema_model_state_dict`。
+- 本次只运行 LibriTTS 阶段。下文保留原 VoxDub 项目记录，其启动脚本、迁移规则和输出路径仍指向原实验。后续接入 VoxDub 前，需单独适配新的 6+12 权重和 CTC 层号，并指定独立输出目录。
+
+---
+
 # VoxDub 80h 深度消融 · 6 层多模态 + 12 层纯音频
 
 本目录是独立的 VoxDub 实验副本。训练使用本地 `src` 中的模型、加载器和独立的 [VoxDub 配置](src/aligndit/config/finetune_voxdub_repa.yaml)。下方上游说明以及目录里早期的 CelebV-Dub 训练和评测记录仅用于追溯。

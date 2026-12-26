@@ -19,7 +19,7 @@
 export ROOT_PREFIX="${ROOT_PREFIX:-}"
 
 # Persist temporary files outside the long snapshot path (Unix socket limit).
-export TMPDIR="${ROOT_PREFIX}/zjw524/tmp/voxdub_mm6_audio12_${UID}"
+export TMPDIR="${ROOT_PREFIX}/zjw524/tmp/ltts6ctc_${UID}"
 export TEMP="$TMPDIR" TMP="$TMPDIR"
 export XDG_CACHE_HOME="${ROOT_PREFIX}/zjw524/cache" PYTHONDONTWRITEBYTECODE=1
 export CUDA_CACHE_PATH="$XDG_CACHE_HOME/cuda" TORCH_HOME="$XDG_CACHE_HOME/torch"

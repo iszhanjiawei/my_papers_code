@@ -24,10 +24,10 @@ S2C_IGNORED_PROJECTOR_KEYS = frozenset(
 )
 
 
-def _expected_new_target_keys(*, text_joint_attention: bool, has_speaker: bool) -> set[str]:
+def _expected_new_target_keys(*, text_joint_attention: bool, has_speaker: bool, mm_layers: int = 12) -> set[str]:
     """Exact additions to the fixed 18-layer S2c parent, for either C2 topology.
 
-    Keep the original 12 MM / 6 audio staging and all shared condition encoders.
+    Only the first mm_layers blocks acquire modality streams.
     AVT replaces each block's eight cross-attention tensors with sixteen text
     stream tensors and adds only the two input-projection tensors.
     """
@@ -60,7 +60,7 @@ def _expected_new_target_keys(*, text_joint_attention: bool, has_speaker: bool) 
         keys.update(prefix + "self_attn." + name
                     for name in ("linear_pos.weight", "pos_bias_u", "pos_bias_v"))
 
-    for layer in range(12):
+    for layer in range(mm_layers):
         prefix = f"transformer.transformer_blocks.{layer}."
         for stream in (("v", "t") if text_joint_attention else ("v",)):
             keys.update(prefix + f"{stream}_{name}.{suffix}"
@@ -243,8 +243,14 @@ def migrate_s2c_ema_into_model(
         ):
             raise RuntimeError("S2c speaker migration requires a new, zero-initialized Linear(192, 768) weight")
     text_joint_attention = bool(getattr(model.transformer, "text_joint_attention", False))
+    # The 6 AT model retains all 18 audio blocks. Each of the six converted
+    # tail blocks omits exactly 16 text and 16 video tensors from the 12 AT recipe.
+    text_audio_only = getattr(model.transformer, "text_audio_only", False)
+    mm_layers = 6 if text_audio_only else 12
+    if text_audio_only and (not text_joint_attention or model.transformer.n_mm_layers != mm_layers):
+        raise RuntimeError("LibriTTS requires six joint audio/text blocks")
     expected_new_keys = _expected_new_target_keys(
-        text_joint_attention=text_joint_attention, has_speaker=has_speaker
+        text_joint_attention=text_joint_attention, has_speaker=has_speaker, mm_layers=mm_layers
     )
     if set(new_target) != expected_new_keys:
         raise RuntimeError(
@@ -272,6 +278,9 @@ def migrate_s2c_ema_into_model(
                 raise RuntimeError(f"AVT migration requires {key} to have shape {shape}")
     expected_target_count = EXPECTED_AVT_TARGET_KEYS if text_joint_attention else EXPECTED_TARGET_KEYS
     expected_new_count = EXPECTED_AVT_NEW_TARGET_KEYS if text_joint_attention else EXPECTED_NEW_TARGET_KEYS
+    if text_audio_only:
+        expected_target_count -= (12 - mm_layers) * 32
+        expected_new_count -= (12 - mm_layers) * 32
     actual_counts = (
         len(source_state),
         len(target_state),
