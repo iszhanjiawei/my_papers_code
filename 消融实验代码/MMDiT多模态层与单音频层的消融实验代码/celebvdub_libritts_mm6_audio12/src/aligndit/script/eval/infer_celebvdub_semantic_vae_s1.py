@@ -22,6 +22,7 @@ from hydra.utils import get_class
 from tqdm import tqdm
 
 from aligndit.model.cfm_vt import CFM_VT
+from aligndit.model.depth_allocation import validate_depth_allocation
 from aligndit.model.fixed_temporal_band_contract import validate_fixed_band_contract
 from aligndit.model.modules import PrecomputedAudioRepresentation
 from aligndit.model.speaker_embedding import (
@@ -122,15 +123,9 @@ def build_model(config_path: Path, checkpoint_path: Path, expected_step: int, de
     validate_fixed_band_contract(config, checkpoint_path)
     arch = config.model.arch
     representation = config.model.audio_representation
-    required_arch = {
-        "depth": 18,
-        "n_mm_layers": 12,
-        "n_text_layers": 12,
-        "audio_video_ratio": 1,
-    }
-    for key, expected in required_arch.items():
-        if int(arch[key]) != expected:
-            raise RuntimeError(f"Expected Semantic-VAE C2 {key}={expected}, got {arch[key]}")
+    validate_depth_allocation(arch)
+    if not arch.temporal_band_enabled or arch.audio_video_ratio != 1:
+        raise RuntimeError("The depth ablation uses fixed-band AVT on a shared 40 Hz grid")
     if bool(arch.prompt_isolated_ca) or bool(arch.video_rope_scaled):
         raise RuntimeError("The selected config is not the global-text, shared-40-Hz-RoPE C2 architecture")
     if (

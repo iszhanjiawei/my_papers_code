@@ -7,9 +7,14 @@ import json
 from pathlib import Path
 import time
 
+from accelerate.data_loader import BatchSamplerShard
 from hydra import compose, initialize_config_dir
 import torch
+from torch.utils.data import SequentialSampler
 
+import aligndit
+import f5_tts
+from f5_tts.model.dataset import DynamicBatchSampler
 from aligndit.model.fixed_temporal_band_contract import validate_fixed_band_training_config
 from aligndit.model.libritts_pretrained_migration import validate_libritts_checkpoint_artifact
 from aligndit.script.train.finetune_semantic_vae_c2_direct_speaker import (
@@ -49,6 +54,9 @@ def main():
     overrides = args.overrides[1:] if args.overrides[:1] == ["--"] else args.overrides
     if args.num_processes != 4 or torch.cuda.device_count() < args.num_processes:
         raise ValueError("The unchanged CelebV-Dub recipe requires four visible GPUs")
+    for package in (aligndit, f5_tts):
+        if Path(package.__file__).resolve().parent != PROJECT / "src" / package.__name__:
+            raise RuntimeError(f"Imported a different snapshot: {package.__file__}")
     with initialize_config_dir(version_base="1.3", config_dir=str(PROJECT / "src/aligndit/config")):
         cfg = compose(config_name="finetune_celebvdub_repa", overrides=overrides)
     if cfg.ckpts.logger != "tensorboard":
@@ -56,10 +64,21 @@ def main():
     validate_fixed_band_training_config(cfg)
     validate_repa_training_config(cfg)
     dataset = dataset_from_config(cfg)
+    sampler = DynamicBatchSampler(SequentialSampler(dataset), cfg.datasets.batch_size_per_gpu,
+                                  max_samples=cfg.datasets.max_samples, random_seed=cfg.seed)
+    steps = [len(BatchSamplerShard(sampler, num_processes=args.num_processes, process_index=rank, even_batches=False))
+             for rank in range(args.num_processes)]
+    if len(set(steps)) != 1 or steps[0] * cfg.optim.epochs < cfg.optim.run_until_update * cfg.optim.grad_accumulation_steps:
+        raise RuntimeError(f"Insufficient or uneven batch counts per rank: {steps}")
     parent = validate_libritts_checkpoint_artifact(cfg.ckpts.pretrained_path, cfg)
     batch = dataset.collate_fn([dataset[i] for i in (0, len(dataset) // 2, len(dataset) - 1)])
     run_name = f"{cfg.model.name}_{cfg.model.audio_representation.name}_{cfg.datasets.name}_{cfg.model.tokenizer}"
-    report = dict(result="PASS", records=len(dataset), parent=parent,
+    report = dict(result="PASS", records=len(dataset), parent=parent, batches_per_rank=steps,
+                  dataset=cfg.datasets.name, manifest=str(cfg.datasets.manifest_path),
+                  mm_layers=cfg.model.arch.n_mm_layers,
+                  audio_only_layers=cfg.model.arch.depth - cfg.model.arch.n_mm_layers,
+                  ctc_indices_zero_based=list(cfg.model.arch.layer_indices_ctc),
+                  save_per_updates=cfg.ckpts.save_per_updates, last_per_updates=cfg.ckpts.last_per_updates,
                   repa=make_repa_contract(cfg, dataset),
                   batch_latent_shape=list(batch["mel"].shape),
                   batch_teacher_shape=list(batch["repa_features"].shape),

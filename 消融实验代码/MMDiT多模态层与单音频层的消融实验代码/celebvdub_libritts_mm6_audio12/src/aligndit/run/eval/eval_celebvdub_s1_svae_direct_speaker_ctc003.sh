@@ -14,14 +14,14 @@ source "$project_root/env.sh"
 cd "$project_root"
 
 python_bin="${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python"
-checkpoint_dir="${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_40hz_CelebVDub_char"
-export CKPT_STEP="${CKPT_STEP:-200000}"
+checkpoint_dir="${ROOT_PREFIX}/zjw524/projects/data/ckpts/CelebVDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus_40hz"
+export CKPT_STEP="${CKPT_STEP:-150000}"
 export CFG_VIDEO="${CFG_VIDEO:-2.0}"
 export EVAL_GPU="${EVAL_GPU:-0}"
 export OUTPUT_DIR="${OUTPUT_DIR:-$checkpoint_dir/eval_s1_${CKPT_STEP}_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_cfgv${CFG_VIDEO}}"
 export OMP_NUM_THREADS=1
 
-celebvdub="${ROOT_PREFIX}/zjw524/projects/alignDiT_idea6/papers_codes/alignDiT_baseline/AlignDiT/data/CelebVDub"
+celebvdub="${ROOT_PREFIX}/zjw524/projects/data/CelebVDub"
 test_list="${ROOT_PREFIX}/zjw524/projects/data/celebvdub_test_s1.lst"
 wavlm="${ROOT_PREFIX}/zjw524/alignDiT_pretrain_models/wavlm_large_finetune.pth"
 asr="${ROOT_PREFIX}/zjw524/projects/data/faster-whisper-large-v3"

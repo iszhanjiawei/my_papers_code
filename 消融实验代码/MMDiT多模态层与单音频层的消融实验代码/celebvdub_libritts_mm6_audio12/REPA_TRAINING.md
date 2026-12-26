@@ -1,123 +1,49 @@
-# CelebV-Dub fixed13 LibriTTS + WavLM-Base+ REPA
+# CelebV-Dub 6+12 训练说明
 
-This is an independent source copy of
-`AlignDiT_mmdit_c2_semantic_vae_direct_speaker_embedding_avt_joint_fixed_band_window13_av_va_libritts_pretrained`.
-Copy-only commit: `e3cd1ac8ccea07f43e6370731293541e0ea837bc` (262 files).
-The source snapshot, GRID experiments and existing adaptive-band experiments are unchanged.
-Inherited evaluation reports describe earlier experiments, not this new training run.
+## 架构与初始化
 
-## Experiment
+[主配置](src/aligndit/config/finetune_celebvdub_repa.yaml)沿用 CelebV-Dub 训练数据、词表、Semantic-VAE 归一化、40 Hz 特征和固定高斯窗口（双向 AV/VA，偏移 0，标准差 0.150 秒）。模型共有 18 层，监督位置对齐 VoxDub 的 6+12 实验。下表从第 1 层开始计数。
 
-The configuration `src/aligndit/config/finetune_celebvdub_repa.yaml` inherits the
-original CelebV-Dub recipe and adds the same REPA objective used in the fixed13
-LibriTTS GRID REPA experiment and the adaptive-band CelebV-Dub REPA experiment:
+| 模块 | 对应层 | 配置中的索引 |
+| --- | --- | --- |
+| 音频、视频、文本联合注意力 | 第 1 至 6 层 | 0 至 5 |
+| 纯音频与 CAM++ 条件 | 第 7 至 18 层 | 6 至 17 |
+| 两个 CTC 头 | 第 4、7 层 | 3、6 |
+| REPA 学生表示 | 第 5 层 | 4 |
 
-- Frozen `microsoft/wavlm-base-plus`, revision
-  `4c66d4806a428f2e922ccfa1a962776e232d487b`, checkpoint SHA256
-  `3bb273a6ace99408b50cfc81afdbb7ef2de02da2eab0234e18db608ce692fe51`.
-- Layer-12 teacher representations from the complete unmasked training waveform,
-  cached as FP16, 768 dimensions, approximately 50 Hz.
-- Audio representation after the 10th AVT block (zero-based 9), with a new
-  `768 -> 2048 -> 2048 -> 768` SiLU projection head.
-- Interpolate each unpadded teacher sequence to its valid 40-Hz student length.
-  Average `1 - cosine_similarity` over generated valid frames only; exclude
-  prompt frames and padding. Teacher targets are detached.
-- `total = diffusion + scheduled_CTC * CTC + 0.1 * REPA`.
-  REPA starts at the first update, with no additional warmup.
-- Strict checkpoint loading includes the projector, while inference does not
-  execute the auxiliary head or load WavLM.
+教师仍使用 WavLM-Base+ 第 12 层的离线特征。训练对每条样本的有效教师序列做线性插值，只在生成区域计算 REPA。总损失为扩散损失、加权 CTC 和 0.1 倍 REPA 之和。前 10,000 步 CTC 权重为 0，之后线性增长到第 30,000 步的 0.03。
 
-The following original settings are retained: 12 AVT joint blocks + 6 audio
-blocks; fixed Gaussian AV and VA sigma 0.150 seconds (nominal 13-frame soft core);
-CAM++ conditioning; vocabulary and Semantic-VAE normalization; all 79,613
-CelebV-Dub train examples (including the 105 CTC-infeasible examples with the
-existing `zero_infinity` behavior); four GPUs, BF16, 3,600 frames/GPU, max32,
-workers16, seed666; LR5e-5, 20k LR warmup, 200-epoch LR horizon, stop at200k;
-CTC0 through10k then linear to0.03 at30k; numbered checkpoints every50k and
-`model_last.pt` every5k.
+[初始化代码](src/aligndit/model/libritts_pretrained_migration.py)从 12+6 的 LibriTTS 第 50,000 步 EMA 迁移 610 个张量，其中 5 个按词表重排。保留所有 18 层音频路径，只移除第 7 至 12 层的 192 个文本与视频分支张量。6 个 REPA 投影头张量单独初始化。在线模型与 EMA 的初值相同，EMA 计数继承 50,000，优化器和 CelebV-Dub 更新计数从零开始。
 
-Initialize from the full LibriTTS 50k EMA:
-`${ROOT_PREFIX}/zjw524/projects/alignDiT_idea6/libriSpeech_LibriTTS_pretrained_models/model_00050000.pt`.
-SHA256: `4ee7dd9e1377728a042e75ebbbe70c2a12cd830c9b078afe13ebca289d03503c`.
-All 802 existing tensors transfer, with five vocabulary tensors mapped by token
-identity, including the correct CTC blank row. Only the six projector tensors
-(7,344,896 parameters) are newly initialized. Optimizer and downstream update
-start fresh at0; the existing policy carries the parent's EMA step50000.
+## 检查和启动
 
-Teacher cache:
-`${ROOT_PREFIX}/zjw524/projects/data/CelebVDub/wavlm_base_plus_repa_final_fp16`.
-Its manifest, model identity and complete train coverage are validated. There
-is no teacher forward pass or teacher optimizer in the training loop.
-
-## Validation and launch
-
-From this project directory, using the existing environment and explicit local
-`PYTHONPATH` (do not reinstall the shared editable package):
+在本目录执行。以下检查不会保存训练权重。四卡预检会检查本地代码来源、可用显存、训练清单、预训练文件、真实样本和四个进程每轮的批次数。
 
 ```bash
 source env.sh
 export PYTHONPATH="$PWD/src"
 python_bin="${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python"
-"$python_bin" -u scripts/test_celeb_repa_transfer.py --real-parent
-"$python_bin" -u scripts/check_celeb_repa_training.py --audit-teacher
-CUDA_VISIBLE_DEVICES=0 "$python_bin" -u scripts/check_celeb_repa_gpu.py \
-  --selection attention --output logs/celeb_repa_gpu_attention.json
-CUDA_VISIBLE_DEVICES=1 "$python_bin" -u scripts/check_celeb_repa_gpu.py \
-  --selection padded_frames --output logs/celeb_repa_gpu_padded_frames.json
+mkdir -p logs
+"$python_bin" -u scripts/check_celeb_repa_saves.py
+CUDA_VISIBLE_DEVICES="" "$python_bin" -u scripts/test_celeb_repa_transfer.py --real-parent
+CUDA_VISIBLE_DEVICES=0 "$python_bin" -u scripts/check_celeb_repa_gpu.py --selection attention --output logs/celeb_repa_gpu_attention.json
+CUDA_VISIBLE_DEVICES=1 "$python_bin" -u scripts/check_celeb_repa_gpu.py --selection padded_frames --output logs/celeb_repa_gpu_padded_frames.json
+bash src/aligndit/run/train/finetune_celebvdub_repa.sh --preflight-only
 ```
 
-The CPU suite checks unchanged inherited configuration/weights/sampling,
-masked interpolation, teacher detach, gradients, rejected malformed state,
-actual variable-length training data, and all808 online/EMA initialization
-tensors with a fresh optimizer. GPU checks use real dynamic Celeb batches
-selected for large joint-attention or padded-frame cost, at CTC0 and0.03,
-including BF16 forward/backward and a reserve for EMA, Adam moments and DDP
-buckets. These checks perform no optimizer updates and save no model weights.
-
-Start once the checks pass, with an empty checkpoint directory for a fresh run:
+四卡 BF16，每卡每批最多 3,600 帧、32 条样本，种子 666。学习率峰值 5e-5，预热 20,000 步，保留原 200 轮学习率计划。在四张 GPU 空闲且没有同名任务运行时，执行以下命令启动一次新训练。
 
 ```bash
 mkdir -p logs
-setsid env PYTHONUNBUFFERED=1 \
-  bash src/aligndit/run/train/finetune_celebvdub_repa.sh \
-  > logs/train_celeb_repa.log 2>&1 < /dev/null &
-train_pid=$!
-printf '%s\n' "$train_pid" > logs/train_celeb_repa.pid
-ps -o pid,ppid,sid,tty,stat,cmd -p "$train_pid"
+setsid env PYTHONUNBUFFERED=1 CUDA_VISIBLE_DEVICES=0,1,2,3 \
+    bash src/aligndit/run/train/finetune_celebvdub_repa.sh \
+    >> logs/train_celeb_repa_150k.log 2>&1 < /dev/null &
+echo "$!" > logs/train_celeb_repa_150k.pid
 ```
 
-Default DDP port29648 (`TRAIN_PORT` can override). The entry validates its exact
-configuration before launch and starts a detached TensorBoard service on a free
-port from6030. `scripts/start_celeb_repa_tensorboard.sh` reuses only its verified
-live service; `logs/tensorboard_celeb_repa.json` records PID, port and logdir.
-Forward that port in the IDE to view it. The user's existing waiver of checking
-the actual IDE-forwarded URL remains in effect; local HTTP and real scalar
-records must still be verified.
+## 输出与监控
 
-Experiment model name:
-`AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k`.
-
-Checkpoint directory:
-`${ROOT_PREFIX}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_40hz_CelebVDub_char`.
-
-TensorBoard run under this project's `runs/`:
-`AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_semantic_vae_40hz_CelebVDub_char`.
-Only rank0 writes events: loss, diff_loss, repa_loss, weighted REPA, scheduled
-CTC, global gradient norm and projector gradients. `ctc_loss` appears when CTC
-becomes active; `ctc_lambda` and weighted CTC are recorded from the start.
-
-The inherited speaker train aliases and speaker Setting1/Setting2 inference
-defaults select this experiment. Historical configs remain for reproducibility.
-Runtime receipts, logs, events and checkpoints are ignored by Git.
-
-## Pre-launch verification result
-
-All10 CPU tests passed, including real-parent loading. All79,613 teacher
-arrays were read and validated (16,326,966 teacher frames, no missing or invalid
-arrays). Both real BF16 GPU checks passed at CTC0 and0.03: a3-sample/3,539-frame
-long-sequence batch and a32-sample/3,599-frame batch. Peak allocated memory was
-16.16GiB and16.01GiB respectively, including the persistent training-state
-reserve. Losses and gradients were finite, teacher gradients absent, and
-poisoning padded frames did not change the REPA loss. Launch-time DDP health
-and TensorBoard checks are recorded separately in
-`logs/celeb_repa_training_run.json` after optimizer updates begin.
+- 训练器在第 150,000 步保存唯一权重 `model_150000.pt`，随后停止。不会保存 50k、100k 或 `model_last.pt`。若在 150k 前中断，重新启动会从 LibriTTS 初始化重新训练。
+- 权重目录为 `${ROOT_PREFIX}/zjw524/projects/data/ckpts/CelebVDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus_40hz`。保留同目录的 `speaker_training_contract.json` 和 `parent_migration.json`，推理会检查配置和训练记录是否一致。
+- 启动器会启动或复用本项目的 TensorBoard。PID、端口和日志根目录记录在 `logs/tensorboard_celeb_repa.json`。只有主进程写入 `runs/CelebVDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus_semantic_vae_40hz_CelebVDub_char`。
+- 可查看 `loss`、`diff_loss`、`repa_loss`、`repa_weighted_loss`、`ctc_lambda`、`ctc_weighted_loss` 和梯度范数。CTC 启用后还会记录 `ctc_loss`。

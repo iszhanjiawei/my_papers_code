@@ -1,16 +1,16 @@
-# Current experiment: 13-frame Gaussian soft core
+# CelebV-Dub 多模态层数消融实验
 
-This independent copy of `AlignDiT_mmdit_c2_semantic_vae_direct_speaker_embedding_avt_joint_fixed_band_av_va`
-changes only the effective Gaussian sigma from 0.100 to 0.150 seconds. At the
-unchanged 40-Hz feature rate, +/-1 sigma now spans +/-6 frames (13 samples)
-instead of +/-4 frames (9 samples). Gaussian tails remain; this is not a hard window.
+本副本将原模型的 12 层多模态、6 层纯音频改为 **6 层多模态、12 层纯音频**。
+训练读取 CelebV-Dub 全部 79,613 条训练记录。沿用 LibriTTS 50k EMA、双向 AV/VA
+13 帧高斯窗口、CAM++ 和 WavLM-Base+ REPA。停止步数和唯一一次权重保存均为 150,000。
 
-The 12 AVT joint blocks, 6 audio-only blocks, model weights/layout, offset=0,
-AV/VA directions, data, S2c 70k EMA initialization and entire training recipe
-are unchanged. Experiment/checkpoint/log identities are isolated.
-See [AVT_FIXED_BAND_WINDOW13_AV_VA.md](AVT_FIXED_BAND_WINDOW13_AV_VA.md) for the
-current config, commands and checkpoint paths. Other inherited reports describe
-prior experiments and are not validation or evaluation results for this run.
+- [训练配置](src/aligndit/config/finetune_celebvdub_repa.yaml)继承本目录的 CelebV-Dub 基线。
+- [训练说明](REPA_TRAINING.md)列出层号、迁移规则、四卡启动、日志和权重路径。
+- [保存测试](scripts/check_celeb_repa_saves.py)检查训练循环在 50k、100k、150k 和退出时的保存行为。
+
+下方是上游通用用法。其他继承的实验报告只用于追溯历史配置。
+
+---
 
 # AlignDiT
 

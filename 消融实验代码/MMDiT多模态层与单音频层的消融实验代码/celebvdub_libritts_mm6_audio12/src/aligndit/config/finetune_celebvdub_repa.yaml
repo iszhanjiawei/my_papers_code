@@ -2,9 +2,7 @@ defaults:
   - finetune_celebvdub_mm_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained
   - _self_
 
-# Add only the reference WavLM-Base+ REPA supervision to the CelebV-Dub run.
-# Preserve the LibriTTS 50k EMA parent, AVT fixed-13 attention, all 79,613
-# training records, 200-epoch LR horizon and inherited 200,000-update stop.
+# Keep the CelebV-Dub data, fixed-13 AV/VA prior and LibriTTS 50k EMA parent.
 datasets:
   repa_feature_cache_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/CelebVDub/wavlm_base_plus_repa_final_fp16
   repa_feature_dim: 768
@@ -13,14 +11,25 @@ datasets:
   repa_checkpoint_sha256: 3bb273a6ace99408b50cfc81afdbb7ef2de02da2eab0234e18db608ce692fe51
   repa_teacher_layer: 12
 
+optim:
+  # Keep the original 200-epoch LR schedule.
+  run_until_update: 150000
+
 model:
-  name: AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k
+  name: CelebVDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus
   repa_lambda: 0.1
   arch:
-    # Zero-based 9: audio output of the 10th AVT block.
-    repa_layer: 9
+    # Zero-based indices, matching the VoxDub 6+12 ablation.
+    depth: 18
+    n_mm_layers: 6
+    n_text_layers: 6
+    speaker_condition_start_layer: 6
+    layer_indices_ctc: [3, 6]
+    repa_layer: 4
     repa_target_dim: 768
     repa_projector_dim: 2048
 
 ckpts:
-  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/AlignDiT_MMDiT_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_ctc003_warmup10k30k_40hz_CelebVDub_char
+  save_per_updates: 150000
+  last_per_updates: 0
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/${model.name}_40hz

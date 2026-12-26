@@ -1,4 +1,4 @@
-"""CPU contracts for fixed-13 LibriTTS CelebV-Dub plus WavLM-Base+ REPA.
+"""CPU checks for the CelebV-Dub 6 AVT + 12 audio experiment.
 
 Run with ``PYTHONPATH=src python scripts/test_celeb_repa_transfer.py``.
 ``--real-parent`` additionally verifies every online/EMA tensor against the
@@ -9,7 +9,7 @@ check actual representative batches, masks, gradients and migration semantics.
 from __future__ import annotations
 
 import argparse
-import ast
+from contextlib import ExitStack
 import copy
 import gc
 import json
@@ -27,25 +27,20 @@ import torch
 import torch.nn.functional as F
 
 from aligndit.model import libritts_pretrained_migration as migration
-from aligndit.model.backbone.dit_vt_mm import DiT_VT_MMDiT
+from aligndit.model.backbone.dit_vt_mm import DiTBlock, DiT_VT_MMDiT, MMDiTBlock_AVT
 from aligndit.model.cfm_vt import CFM_VT
+from aligndit.model.depth_allocation import validate_depth_allocation
+from aligndit.model.fixed_temporal_band_contract import make_fixed_band_contract, validate_fixed_band_contract
 from aligndit.model.modules import PrecomputedAudioRepresentation
 from aligndit.model.repa import masked_repa_cosine_loss
 from aligndit.model.trainer_semantic_vae_direct import SemanticVaeDirectC2Trainer
+from aligndit.model.trainer_semantic_vae_direct_ctc_warmup import ctc_lambda_for_update
 from aligndit.script.train.finetune_semantic_vae_c2_direct_speaker import dataset_from_config
 from f5_tts.model.trainer import Trainer
 from f5_tts.model.utils import get_tokenizer
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-BASELINE = PROJECT.parent / (
-    "AlignDiT_mmdit_c2_semantic_vae_direct_speaker_embedding_avt_joint_"
-    "fixed_band_window13_av_va_libritts_pretrained"
-)
-REFERENCE = PROJECT.parent / (
-    "AlignDiT_mmdit_c2_semantic_vae_direct_speaker_embedding_avt_joint_"
-    "fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_grid"
-)
 REAL_PARENT = False
 BASELINE_CONFIG = "finetune_celebvdub_mm_c2_svae_speaker_avt_joint_fixed_band_window13_av_va_libritts_pretrained"
 REPA_KEYS = {
@@ -54,9 +49,9 @@ REPA_KEYS = {
 }
 
 
-def config(project=PROJECT, name=None):
-    with initialize_config_dir(version_base="1.3", config_dir=str(project / "src/aligndit/config")):
-        return compose(config_name=name or (BASELINE_CONFIG if project == BASELINE else "finetune_celebvdub_repa"))
+def config(name="finetune_celebvdub_repa"):
+    with initialize_config_dir(version_base="1.3", config_dir=str(PROJECT / "src/aligndit/config")):
+        return compose(config_name=name)
 
 
 def changes(left, right, prefix=""):
@@ -70,22 +65,22 @@ def changes(left, right, prefix=""):
 
 
 def miniature(*, repa=True, checkpoint=False):
-    """Keep all 12 AVT + 6 audio blocks, reducing only widths for CPU checks."""
+    """Keep all 6 AVT + 12 audio blocks at reduced width for CPU checks."""
     torch.manual_seed(712)
     model = DiT_VT_MMDiT(
         dim=32, depth=18, heads=4, dim_head=8, ff_mult=2, mel_dim=64,
         text_num_embeds=16, text_dim=16, text_mask_padding=False,
         qk_norm="rms_norm", conv_layers=1, pe_attn_head=1,
         attn_mask_enabled=True, checkpoint_activations=checkpoint,
-        use_conformer=False, layer_indices_ctc=[6, 12], ctc_sampling_ratios=[1, 1],
-        n_mm_layers=12, n_text_layers=12, prompt_isolated_ca=False,
+        use_conformer=False, layer_indices_ctc=[3, 6], ctc_sampling_ratios=[1, 1],
+        n_mm_layers=6, n_text_layers=6, prompt_isolated_ca=False,
         audio_video_ratio=1, video_dim=16, video_rope_scaled=False,
-        text_joint_attention=True, speaker_dim=192, speaker_condition_start_layer=12,
+        text_joint_attention=True, speaker_dim=192, speaker_condition_start_layer=6,
         temporal_band_enabled=True, temporal_band_mode="fixed",
         temporal_band_fixed_sigma_seconds=0.15, temporal_band_fixed_offset_seconds=0.0,
         temporal_band_audio_fps=40.0, temporal_band_video_fps=40.0,
         temporal_band_bidirectional=True,
-        **({"repa_layer": 9, "repa_target_dim": 24, "repa_projector_dim": 48} if repa else {}),
+        **({"repa_layer": 4, "repa_target_dim": 24, "repa_projector_dim": 48} if repa else {}),
     )
     # Deterministic nonzero inherited weights avoid vacuous zero-output tests;
     # a separate RNG makes these independent of projector initialization.
@@ -117,9 +112,24 @@ def inputs():
 
 
 class MechanicsTests(unittest.TestCase):
-    def test_exact_reference_loss_and_teacher_contract(self):
-        relative = "src/aligndit/model/repa.py"
-        self.assertEqual((PROJECT / relative).read_bytes(), (REFERENCE / relative).read_bytes())
+    def test_inference_contract_rejects_stale_depth_and_taps(self):
+        cfg = config()
+        arch = OmegaConf.to_container(cfg.model.arch, resolve=True)
+        validate_depth_allocation(arch)
+        band = make_fixed_band_contract(cfg.model.arch, miniature().temporal_band)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "speaker_training_contract.json"
+            checkpoint = path.parent / "model_150000.pt"  # Only its parent directory is needed.
+            for key, stale in ((None, None), ("n_mm_layers", 12), ("n_text_layers", 12),
+                               ("speaker_condition_start_layer", 12), ("repa_layer", 9),
+                               ("layer_indices_ctc", [6, 12])):
+                recorded = dict(arch) if key is None else {**arch, key: stale}
+                path.write_text(json.dumps({"config": {"model": {"arch": recorded}}, "temporal_band": band}))
+                if key is None:
+                    validate_fixed_band_contract(cfg, checkpoint)
+                else:
+                    with self.subTest(field=key), self.assertRaisesRegex(ValueError, key):
+                        validate_fixed_band_contract(cfg, checkpoint)
 
     def test_interpolation_masks_padding_and_teacher_detachment(self):
         torch.manual_seed(99)
@@ -151,13 +161,42 @@ class MechanicsTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no valid frames"):
             masked_repa_cosine_loss(student, teacher, teacher_lens, student_lens, torch.zeros_like(generated))
 
-    def test_avt_tenth_block_tap_and_inference_neutrality(self):
+    def test_speaker_boundary_and_supervision_taps(self):
+        model = miniature().eval()
+        self.assertEqual([type(block) for block in model.transformer_blocks], [MMDiTBlock_AVT] * 6 + [DiTBlock] * 12)
+        batch, audio, conditions, taps = inputs(), [], [], []
+
+        def capture_block(module, args, output):
+            joint = isinstance(module, MMDiTBlock_AVT)
+            audio.append(output[0] if joint else output)
+            conditions.append(args[2] if joint else args[1])
+
+        def capture_tap(module, args):
+            self.assertIs(args[0], audio[-1])
+            taps.append((module, len(audio) - 1))
+
+        with torch.inference_mode(), ExitStack() as stack:
+            for block in model.transformer_blocks:
+                stack.enter_context(block.register_forward_hook(capture_block))
+            for head in [*model.projectors_ctc, model.repa_projector]:
+                stack.enter_context(head.register_forward_pre_hook(capture_tap))
+            _, ctc, _ = model(**batch, return_repa=True)
+            self.assertEqual(list(ctc), [3, 6])
+            self.assertEqual(taps, [(model.projectors_ctc[0], 3), (model.repa_projector, 4), (model.projectors_ctc[1], 6)])
+            time = model.time_embed(batch["time"])
+            conditioned = time + model.speaker_proj(F.normalize(batch["speaker_embedding"], dim=-1))
+            self.assertFalse(torch.equal(time, conditioned))
+            self.assertEqual(len(conditions), 18)
+            for index, value in enumerate(conditions):
+                torch.testing.assert_close(value, time if index < 6 else conditioned)
+
+    def test_avt_fifth_block_tap_and_inference_neutrality(self):
         baseline, augmented = miniature(repa=False).eval(), miniature().eval()
         common = baseline.state_dict()
         self.assertEqual(set(augmented.state_dict()) - set(common), {key.removeprefix("transformer.") for key in REPA_KEYS})
         self.assertTrue(all(torch.equal(value, augmented.state_dict()[key]) for key, value in common.items()))
         batch, captured = inputs(), {}
-        handle = augmented.transformer_blocks[9].register_forward_hook(
+        handle = augmented.transformer_blocks[4].register_forward_hook(
             lambda _module, _args, result: captured.update(audio=result[0].detach(), streams=len(result)))
         try:
             with torch.inference_mode():
@@ -226,12 +265,15 @@ class MechanicsTests(unittest.TestCase):
                 self.assertGreater(torch.count_nonzero(upstream).item(), 0)
 
     def test_transfer_allowlist_rejects_missing_extra_and_malformed_parameters(self):
-        source = {f"original.{index}": torch.empty(0, device="meta") for index in range(802)}
+        self.assertEqual(len(migration.REMOVED_BRANCH_KEYS), 192)
+        retained = {f"original.{index}": torch.empty(0, device="meta") for index in range(610)}
+        source = {**retained, **dict.fromkeys(migration.REMOVED_BRANCH_KEYS, torch.empty(0, device="meta"))}
         new = {key: torch.empty(shape, device="meta") for key, shape in migration.REPA_PROJECTOR_SHAPES.items()}
-        target = {**source, **new}
+        target = {**retained, **new}
         self.assertEqual(set(migration.validate_repa_transfer_keys(source, target)), REPA_KEYS)
         malformed = [
             {**target, "unexpected.weight": torch.empty(0)},
+            {**target, next(iter(migration.REMOVED_BRANCH_KEYS)): torch.empty(0, device="meta")},
             {key: value for key, value in target.items() if key != "original.0"},
             {**target, "transformer.repa_projector.0.weight": torch.empty(1, device="meta")},
         ]
@@ -246,50 +288,48 @@ class ExperimentContractTests(unittest.TestCase):
         cls.config = config()
         cls.dataset = dataset_from_config(cls.config)
 
-    def test_only_repa_and_output_paths_change_configuration(self):
-        baseline = OmegaConf.to_container(config(BASELINE), resolve=True)
+    def test_architecture_and_training_recipe_against_local_libritts_baseline(self):
+        baseline = OmegaConf.to_container(config(BASELINE_CONFIG), resolve=True)
         actual = OmegaConf.to_container(self.config, resolve=True)
-        allowed = {"model.name", "ckpts.save_dir", "model.repa_lambda",
+        allowed = {"model.name", "ckpts.save_dir", "model.repa_lambda", "optim.run_until_update",
+                   "ckpts.save_per_updates", "ckpts.last_per_updates", "ckpts.keep_last_n_checkpoints",
+                   "model.arch.n_mm_layers", "model.arch.n_text_layers",
+                   "model.arch.speaker_condition_start_layer", "model.arch.layer_indices_ctc",
                    "model.arch.repa_layer", "model.arch.repa_target_dim", "model.arch.repa_projector_dim"}
         allowed.update(f"datasets.{key}" for key in (
             "repa_feature_cache_dir", "repa_feature_dim", "repa_model_id", "repa_model_revision",
             "repa_checkpoint_sha256", "repa_teacher_layer"))
         changed = changes(baseline, actual)
         self.assertFalse(changed - allowed, sorted(changed - allowed))
-        self.assertEqual(actual["optim"], baseline["optim"])
-        self.assertEqual(actual["optim"]["run_until_update"], 200000)
+        self.assertEqual(actual["datasets"]["name"], "CelebVDub")
+        self.assertEqual(actual["datasets"]["repa_teacher_layer"], 12)
+        self.assertEqual(actual["datasets"]["repa_model_id"], "microsoft/wavlm-base-plus")
+        self.assertEqual(actual["datasets"]["repa_feature_dim"], 768)
+        self.assertEqual(actual["optim"]["run_until_update"], 150000)
+        self.assertEqual(actual["ckpts"]["save_per_updates"], 150000)
+        self.assertEqual(actual["ckpts"]["last_per_updates"], 0)
+        self.assertNotEqual(actual["ckpts"]["keep_last_n_checkpoints"], 0)
         self.assertEqual(actual["optim"]["epochs"], 200)
         self.assertEqual(actual["ema"], baseline["ema"])
         self.assertEqual(actual["ckpts"]["pretrained_path"], baseline["ckpts"]["pretrained_path"])
         self.assertEqual(actual["model"]["repa_lambda"], .1)
-        for key, value in {"repa_layer": 9, "repa_target_dim": 768, "repa_projector_dim": 2048,
-                           "depth": 18, "n_mm_layers": 12, "n_text_layers": 12,
+        for key, value in {"repa_layer": 4, "repa_target_dim": 768, "repa_projector_dim": 2048,
+                           "depth": 18, "n_mm_layers": 6, "n_text_layers": 6,
+                           "speaker_condition_start_layer": 6, "layer_indices_ctc": [3, 6],
                            "text_joint_attention": True, "temporal_band_fixed_sigma_seconds": .15,
                            "temporal_band_bidirectional": True, "text_mask_padding": False}.items():
             self.assertEqual(actual["model"]["arch"][key], value, key)
         self.assertNotEqual(actual["ckpts"]["save_dir"], baseline["ckpts"]["save_dir"])
         self.assertNotEqual(actual["model"]["name"], baseline["model"]["name"])
-        reference = OmegaConf.to_container(config(REFERENCE, "finetune_grid"), resolve=True)
-        for key in ("repa_feature_dim", "repa_model_id", "repa_model_revision", "repa_checkpoint_sha256", "repa_teacher_layer"):
-            self.assertEqual(actual["datasets"][key], reference["datasets"][key], key)
+        self.assertIn("mm6_audio12", actual["model"]["name"])
+        self.assertIn("mm6_audio12", Path(actual["ckpts"]["save_dir"]).name)
 
-    def test_schedule_fixed_band_and_inference_are_preserved(self):
-        # These controls must remain the original Celeb recipe, including its
-        # scheduler implementation, CTC warmup, fixed Gaussian band and sampler.
-        for relative in (
-            "src/f5_tts/model/trainer.py",
-            "src/aligndit/model/trainer_semantic_vae_direct_ctc_warmup.py",
-            "src/aligndit/model/trainer_semantic_vae_fixed_band.py",
-            "src/aligndit/model/fixed_temporal_band.py",
-            "src/aligndit/model/modules.py",
-        ):
-            with self.subTest(file=relative):
-                self.assertEqual((PROJECT / relative).read_bytes(), (BASELINE / relative).read_bytes())
-        def sample_ast(project):
-            tree = ast.parse((project / "src/aligndit/model/cfm_vt.py").read_text())
-            cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "CFM_VT")
-            return ast.dump(next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "sample"))
-        self.assertEqual(sample_ast(PROJECT), sample_ast(BASELINE))
+    def test_ctc_schedule(self):
+        model = self.config.model
+        for step, expected in ((1, 0), (10000, 0), (10001, 0.03 / 20000), (30000, 0.03), (150000, 0.03)):
+            actual = ctc_lambda_for_update(step - 1, target=model.ctc_lambda,
+                                           warmup_start=model.ctc_warmup_start, warmup_end=model.ctc_warmup_end)
+            self.assertAlmostEqual(actual, expected)
 
     def test_training_split_and_real_batch_repa_binding(self):
         dataset = self.dataset
@@ -334,7 +374,7 @@ class ExperimentContractTests(unittest.TestCase):
 
 
 class RealParentTests(unittest.TestCase):
-    def test_real_parent_all_802_tensors_plus_fresh_head_and_ema_carry(self):
+    def test_real_parent_retained_branches_fresh_head_and_ema_carry(self):
         if not REAL_PARENT:
             self.skipTest("Pass --real-parent to verify the real LibriTTS checkpoint and online/EMA tensors")
         cfg = config()
@@ -359,10 +399,13 @@ class RealParentTests(unittest.TestCase):
             self.assertEqual(Trainer.load_checkpoint(holder), 0)
             SemanticVaeDirectC2Trainer._load_libritts_pretrained(holder, cfg.ckpts.pretrained_path)
             report = json.loads((Path(directory) / "parent_migration.json").read_text())
-        self.assertEqual(report["loaded_key_count"], 802)
-        self.assertEqual(report["target_key_count"], 808)
+        self.assertEqual(report["source_key_count"], 802)
+        self.assertEqual(report["loaded_key_count"], 610)
+        self.assertEqual(report["ignored_source_key_count"], 192)
+        self.assertEqual(report["target_key_count"], 616)
         self.assertEqual(set(report["new_target_keys"]), REPA_KEYS)
-        self.assertEqual(report["shape_identical_key_count"], 797)
+        self.assertEqual(report["shape_identical_key_count"], 605)
+        self.assertEqual(len(report["row_remappings"]), 5)
         self.assertEqual(report["downstream_initial_update"], 0)
         self.assertEqual(report["parent_ema_step"], 50000)
         self.assertFalse(report["optimizer_restored"])
@@ -373,6 +416,14 @@ class RealParentTests(unittest.TestCase):
         source = {key.removeprefix("ema_model."): value for key, value in checkpoint["ema_model_state_dict"].items()
                   if key.startswith("ema_model.")}
         online_state, ema_state = online.state_dict(), ema.ema_model.state_dict()
+        removed_prefixes = tuple(
+            f"transformer.transformer_blocks.{i}.{stream}_" for i in range(6, 12) for stream in ("t", "v")
+        )
+        removed = {key for key in source if key.startswith(removed_prefixes)}
+        self.assertEqual(len(removed), 192)
+        self.assertEqual(set(report["ignored_source_keys"]), removed)
+        self.assertEqual(set(online_state), (set(source) - removed) | REPA_KEYS)
+        self.assertEqual(set(ema_state), set(online_state))
         for key, actual in online_state.items():
             if key in REPA_KEYS:
                 expected = fresh_head[key]
@@ -386,8 +437,9 @@ class RealParentTests(unittest.TestCase):
             self.assertTrue(torch.equal(ema_state[key], expected), f"EMA mismatch: {key}")
         self.assertFalse(list(online.transformer.temporal_band.parameters()))
         self.assertFalse(online.transformer.temporal_band.state_dict())
-        print(json.dumps({"result": "PASS", "loaded_parent_tensors": 802, "unchanged_fresh_projector_tensors": 6,
-                          "online_ema_exact_tensors": 808, "optimizer_state_entries": 0, "initial_update": 0,
+        print(json.dumps({"result": "PASS", "loaded_parent_tensors": 610, "unchanged_fresh_projector_tensors": 6,
+                          "removed_text_video_tensors": 192, "online_ema_exact_tensors": 616,
+                          "optimizer_state_entries": 0, "initial_update": 0,
                           "ema_step": 50000, "parent_sha256": report["parent_sha256"]}, indent=2), flush=True)
         del online, ema, optimizer, checkpoint, source, online_state, ema_state
         gc.collect()

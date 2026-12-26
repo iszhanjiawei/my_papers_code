@@ -6,9 +6,10 @@ source "$project_root/env.sh"
 cd "$project_root"
 python_bin="${PYTHON_BIN:-${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python}"
 export PATH="$(dirname "$python_bin"):$PATH"
-export PYTHONPATH="$project_root/src${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$project_root/src"
 export PYTHONUNBUFFERED=1
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
+export MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}"
 export NCCL_TIMEOUT="${NCCL_TIMEOUT:-1200}"
 export NCCL_IB_DISABLE="${NCCL_IB_DISABLE:-1}"
@@ -32,6 +33,10 @@ for index in selected:
         raise SystemExit(f"Refusing to start: GPU {index} already uses {used[index]} MiB")
 PYCHECK
 # Validate the exact overrides before starting TensorBoard or allocating DDP.
+if [[ "${1:-}" == "--preflight-only" ]]; then
+    shift
+    exec "$python_bin" -u scripts/check_celeb_repa_training.py --num-processes "$num_processes" -- "$@"
+fi
 "$python_bin" -u scripts/check_celeb_repa_training.py \
     --num-processes "$num_processes" -- "$@"
 bash scripts/start_celeb_repa_tensorboard.sh

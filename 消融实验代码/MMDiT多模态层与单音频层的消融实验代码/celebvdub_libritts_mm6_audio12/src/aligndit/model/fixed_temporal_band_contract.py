@@ -12,6 +12,8 @@ import math
 from collections.abc import Mapping
 from pathlib import Path
 
+from aligndit.model.depth_allocation import RUN_MARKER, validate_depth_allocation
+
 
 FIXED_BAND_KEYS = (
     "temporal_band_enabled", "temporal_band_mode", "temporal_band_audio_fps",
@@ -53,10 +55,11 @@ def validate_fixed_band_training_config(config) -> bool:
         if any("fixed_band" in value for value in (run_name, str(save_dir))):
             raise ValueError("Fixed-band run names and checkpoint paths require an enabled fixed AV+VA bias")
         return False
-    for key, expected in (("depth", 18), ("n_mm_layers", 12), ("n_text_layers", 12),
-                          ("audio_video_ratio", 1)):
-        if arch.get(key) != expected:
-            raise ValueError(f"The fixed AVT experiment retains {key}={expected}")
+    validate_depth_allocation(arch)
+    if arch.get("audio_video_ratio") != 1:
+        raise ValueError("The fixed AVT experiment requires audio_video_ratio=1")
+    if RUN_MARKER not in run_name or RUN_MARKER not in save_dir.name:
+        raise ValueError(f"Use a dedicated {RUN_MARKER} model name and checkpoint directory")
     frame_rate = float(config.model.audio_representation.frame_rate)
     if frame_rate != 40.0 or any(float(arch[key]) != frame_rate for key in (
         "temporal_band_audio_fps", "temporal_band_video_fps"
@@ -81,7 +84,7 @@ def make_fixed_band_contract(arch, band) -> dict:
         "mode": "fixed",
         "formula": "B_av[i,j] = -(t_video[j] - t_audio[i] - offset)**2 / (2*sigma**2); B_va = B_av.T",
         "predictor_input": "none; fixed constants independent of content, CFG branch and diffusion time",
-        "sharing": "shared over all samples, heads and first 12 AVT MM blocks",
+        "sharing": f"shared over all samples, heads and first {arch.n_mm_layers} AVT MM blocks",
         "scope": "AV and VA logits only (transposed prior); AA/VV/AT/VT/TA/TV/TT biases remain zero; "
                  "shared joint softmax over all audio/video/text keys retained",
         "text_joint_attention": True,
@@ -121,6 +124,8 @@ def validate_fixed_band_contract(config, checkpoint_path: Path) -> None:
     if type(recorded.get("parameter_count")) is not int or recorded["parameter_count"] != 0:
         raise RuntimeError("Fixed-band checkpoint contract must record zero temporal-band parameters")
     recorded_arch = contract.get("config", {}).get("model", {}).get("arch", {})
+    validate_depth_allocation(arch)
+    validate_depth_allocation(recorded_arch)
     if recorded_arch.get("text_joint_attention") is not True or recorded.get("text_joint_attention") is not True:
         raise RuntimeError("Fixed-band inference/training configuration mismatch: text_joint_attention")
     # Compare the nested resolved config as well, preventing contradictory

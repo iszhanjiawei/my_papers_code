@@ -1,4 +1,4 @@
-"""Validate one full CelebV-Dub BF16 batch with the real LibriTTS initialization.
+"""Validate one full CelebV-Dub BF16 batch with 6 AVT and 12 audio blocks.
 
 This is a forward/backward capacity check, with no optimizer steps or saved
 weights. Select a physical GPU through CUDA_VISIBLE_DEVICES and run from this
@@ -24,7 +24,9 @@ from omegaconf import OmegaConf
 import torch
 import torch.nn.functional as F
 
+from aligndit.model.backbone.dit_vt_mm import DiTBlock, MMDiTBlock_AVT
 from aligndit.model.cfm_vt import CFM_VT
+from aligndit.model.depth_allocation import validate_depth_allocation
 from aligndit.model.libritts_pretrained_migration import load_libritts_ema_into_model
 from aligndit.model.modules import PrecomputedAudioRepresentation
 from aligndit.model.repa import masked_repa_cosine_loss
@@ -47,6 +49,11 @@ def check(args, report):
     torch.set_float32_matmul_precision("high")
     with initialize_config_dir(version_base="1.3", config_dir=str(PROJECT / "src/aligndit/config")):
         cfg = compose(config_name="finetune_celebvdub_repa")
+    validate_depth_allocation(cfg.model.arch)
+    if (cfg.optim.run_until_update, cfg.ckpts.save_per_updates, cfg.ckpts.last_per_updates) != (150000, 150000, 0):
+        raise AssertionError("The CelebV-Dub ablation must save only at update 150000")
+    if cfg.ckpts.keep_last_n_checkpoints == 0:
+        raise AssertionError("The numbered checkpoint at 150000 must be enabled")
     report.update(
         project=str(PROJECT), device=str(device), visible_devices=os.environ.get("CUDA_VISIBLE_DEVICES"),
         gpu=torch.cuda.get_device_name(device), total_memory_bytes=torch.cuda.get_device_properties(device).total_memory,
@@ -86,11 +93,15 @@ def check(args, report):
         audio_video_ratio=cfg.model.arch.audio_video_ratio,
         ctc_lambda=cfg.model.ctc_lambda, repa_lambda=cfg.model.repa_lambda,
     )
+    if [type(block) for block in model.transformer.transformer_blocks] != [MMDiTBlock_AVT] * 6 + [DiTBlock] * 12:
+        raise AssertionError("Expected 6 joint AVT blocks followed by 12 audio-only blocks")
     migration = load_libritts_ema_into_model(model, cfg.ckpts.pretrained_path, cfg)
-    if (migration["loaded_key_count"], migration["new_target_key_count"]) != (802, 6):
-        raise AssertionError("The initialization must retain all 802 parent tensors and six fresh projector tensors")
+    if (migration["loaded_key_count"], migration["ignored_source_key_count"], migration["new_target_key_count"],
+            migration["target_key_count"], len(migration["row_remappings"])) != (610, 192, 6, 616, 5):
+        raise AssertionError("Unexpected LibriTTS transfer counts for the 6+12 ablation")
     report["initialization"] = {key: migration[key] for key in (
         "parent_path", "parent_sha256", "parent_update", "loaded_key_count", "new_target_key_count",
+        "ignored_source_key_count", "target_key_count", "depth_allocation",
         "new_target_numel", "optimizer_restored", "downstream_initial_update")}
     model = model.to(device).train()
     parameter_bytes = sum(p.numel() * p.element_size() for p in model.parameters())
@@ -165,7 +176,8 @@ def check(args, report):
         gradients = {}
         required = [
             "transformer.input_embed.proj.weight",
-            "transformer.transformer_blocks.9.attn.to_q.weight",
+            f"transformer.transformer_blocks.{cfg.model.arch.repa_layer}.attn.to_q.weight",
+            f"transformer.transformer_blocks.{cfg.model.arch.speaker_condition_start_layer}.attn.to_q.weight",
             "transformer.transformer_blocks.17.attn.to_q.weight",
             "transformer.speaker_proj.weight",
             *[f"transformer.repa_projector.{layer}.{kind}" for layer in (0, 2, 4) for kind in ("weight", "bias")],

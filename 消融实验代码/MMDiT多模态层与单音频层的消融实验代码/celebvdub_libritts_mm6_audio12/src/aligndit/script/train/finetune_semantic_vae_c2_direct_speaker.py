@@ -1,4 +1,4 @@
-"""Train isolated Semantic-VAE Direct-C2 with frozen CAM++ speaker conditions."""
+"""Train the CelebV-Dub fixed-13 REPA ablation with six AVT and twelve audio blocks."""
 
 import json
 import math
@@ -11,6 +11,7 @@ from accelerate.utils import set_seed
 from omegaconf import OmegaConf
 
 from aligndit.model.cfm_vt import CFM_VT
+from aligndit.model.depth_allocation import MM_LAYERS, REPA_LAYER
 from aligndit.model.fixed_temporal_band_contract import (
     make_fixed_band_contract,
     validate_fixed_band_training_config,
@@ -36,14 +37,19 @@ os.chdir(str(files("aligndit").joinpath("../..")))
 def validate_repa_training_config(model_cfg):
     """Validate the fixed reference REPA recipe and pinned CelebV-Dub targets."""
 
-    repa_lambda = float(OmegaConf.select(model_cfg, "model.repa_lambda", default=0.0))
-    if not math.isfinite(repa_lambda) or repa_lambda < 0:
-        raise ValueError(f"repa_lambda must be finite and non-negative, got {repa_lambda}")
-    if repa_lambda == 0:
-        return None
+    ckpts = model_cfg.ckpts
+    if (model_cfg.optim.run_until_update != 150_000 or ckpts.save_per_updates != 150_000
+            or ckpts.last_per_updates != 0 or ckpts.keep_last_n_checkpoints == 0):
+        raise ValueError("This run must stop at 150k and save only model_150000.pt, without model_last.pt")
     expected = {
+        "datasets.name": "CelebVDub",
+        "datasets.expected_record_count": 79_613,
+        "ckpts.initialization_mode": "libritts_text_audio",
+        "model.arch.temporal_band_enabled": True,
+        "model.arch.temporal_band_fixed_sigma_seconds": 0.15,
+        "model.ctc_lambda": 0.03,
         "model.repa_lambda": 0.1,
-        "model.arch.repa_layer": 9,
+        "model.arch.repa_layer": REPA_LAYER,
         "model.arch.repa_target_dim": 768,
         "model.arch.repa_projector_dim": 2048,
         "datasets.repa_feature_dim": 768,
@@ -120,7 +126,7 @@ def make_repa_contract(model_cfg, dataset):
     }
 
 
-@hydra.main(version_base="1.3", config_path=str(files("aligndit").joinpath("config")), config_name=None)
+@hydra.main(version_base="1.3", config_path=str(files("aligndit").joinpath("config")), config_name="finetune_celebvdub_repa")
 def main(model_cfg):
     set_seed(int(model_cfg.seed))
     model_cls = hydra.utils.get_class(f"aligndit.model.{model_cfg.model.backbone}")
@@ -134,8 +140,6 @@ def main(model_cfg):
     speaker_dim = int(model_arc.speaker_dim)
     if speaker_dim != 192 or speaker_dim != int(model_cfg.datasets.speaker_embedding_dim):
         raise ValueError("CAM++ model and dataset must both use speaker_embedding_dim=192")
-    if int(model_arc.speaker_condition_start_layer) != 12:
-        raise ValueError("Speaker conditioning must start at zero-based block 12")
     speaker_metadata = validate_speaker_cache_metadata(
         model_cfg.datasets.speaker_embedding_cache_dir,
         expected_dim=speaker_dim,
@@ -212,7 +216,6 @@ def main(model_cfg):
     set_seed(int(model_cfg.seed) + trainer.accelerator.process_index)
     train_dataset = dataset_from_config(model_cfg)
     if trainer.is_main:
-        libritts_parent = model_cfg.ckpts.get("initialization_mode", "s2c") == "libritts_text_audio"
         save_dir = Path(model_cfg.ckpts.save_dir)
         save_dir.mkdir(parents=True, exist_ok=True)
         contract = {
@@ -221,13 +224,11 @@ def main(model_cfg):
             "config": OmegaConf.to_container(model_cfg, resolve=True),
             "speaker_cache_metadata": speaker_metadata,
             "initialization": (
-                "complete LibriTTS text/audio/speaker 50k EMA; vocabulary rows mapped to unchanged CelebVDub IDs; "
-                "new optimizer/update counter; carry parent EMA step"
-                if libritts_parent else "same S2c 70k EMA parent as Direct-C2, new optimizer/update counter"
+                f"LibriTTS 50k EMA, all 18 audio paths and first {MM_LAYERS} text/video branches, "
+                "CelebVDub vocabulary rows remapped, fresh REPA head and optimizer, carry parent EMA step"
             ),
             "speaker_condition": (
-                "L2 CAM++ -> LibriTTS-pretrained bias-free Linear(192,768), blocks 12..17"
-                if libritts_parent else "L2 CAM++ -> zero-initialized bias-free Linear(192,768), blocks 12..17"
+                f"L2 CAM++ -> LibriTTS-pretrained bias-free Linear(192,768), zero-based blocks {MM_LAYERS}..17"
             ),
             "seed": int(model_cfg.seed),
             "tensorboard_logdir": str(Path("runs", exp_name).resolve()),
@@ -247,7 +248,7 @@ def main(model_cfg):
 
     if trainer.is_main:
         print(
-            "Direct-C2 CAM++ speaker CTC-warmup dataset validated: "
+            "CelebV-Dub MM6 Audio12 train split validated: "
             f"records={len(train_dataset)}, CTC feasible={train_dataset.ctc_feasible_count}, "
             f"CTC zero_infinity-only={train_dataset.ctc_infeasible_count}; "
             f"ctc_lambda=0 through update {model_cfg.model.ctc_warmup_start}, "
