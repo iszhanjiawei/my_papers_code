@@ -13,7 +13,6 @@ from hydra import compose, initialize_config_dir
 
 from aligndit.model.backbone.dit_vt_mm import DiTBlock, MMDiTBlock_AVT
 from aligndit.model.depth_allocation import CTC_INDICES, MM_LAYERS, REPA_LAYER
-from aligndit.script.eval.infer_celebvdub_semantic_vae_s1 import build_model
 from aligndit.script.train import finetune_semantic_vae_c2_direct_speaker as entry
 
 
@@ -39,7 +38,9 @@ class SmokeTrainer(entry.SemanticVaeFixedBandTrainer):
         self.results = []
         handles = [block.register_forward_hook(self.block_hook) for block in blocks]
         handles.extend(head.register_forward_hook(self.tap_hook) for head in self.heads)
-        self.run_until_update = self.last_per_updates = len(SCHEDULE)
+        assert self.last_per_updates == 0 and self.save_per_updates == 150_000
+        assert CTC_INDICES == (6, 11) and REPA_LAYER == 13
+        self.run_until_update = len(SCHEDULE)
         initial = backbone.proj_out.weight.detach().clone()
         try:
             super().train(train_dataset, num_workers=0, resumable_with_seed=resumable_with_seed)
@@ -54,10 +55,8 @@ class SmokeTrainer(entry.SemanticVaeFixedBandTrainer):
         assert migration["ignored_source_key_count"] == 32 * (12 - MM_LAYERS)
         assert migration["loaded_key_count"] == 802 - migration["ignored_source_key_count"]
         assert migration["new_target_key_count"] == 6 and len(migration["row_remappings"]) == 5
-        checkpoint = directory / "model_last.pt"
-        # This file lives only inside the unique smoke directory. Keep the report, not a multi-GB test checkpoint.
-        probe = build_model(CONFIG, checkpoint, len(SCHEDULE), device)
-        assert torch.equal(probe.transformer.proj_out.weight, self.ema_model.ema_model.transformer.proj_out.weight)
+        assert not list(directory.glob("*.pt"))
+        probe = self.ema_model.ema_model.eval()
         sample = train_dataset[0]
         frames = sample["video"].shape[0]
         prompt = max(1, frames // 4)
@@ -77,13 +76,14 @@ class SmokeTrainer(entry.SemanticVaeFixedBandTrainer):
             "sampling_shape": list(generated.shape), "updates": self.results,
         }
         (directory / "smoke.json").write_text(json.dumps(report, indent=2) + "\n")
-        checkpoint.unlink()
         print("Depth smoke PASS", json.dumps(report), flush=True)
 
     def block_hook(self, module, inputs, outputs):
         self.last_block += 1
+        self.audio_out = outputs[0] if isinstance(outputs, tuple) else outputs
 
     def tap_hook(self, module, inputs, outputs):
+        assert inputs[0] is self.audio_out
         self.taps[self.heads.index(module)].append(self.last_block)
 
     def _before_update(self, global_update):
@@ -93,9 +93,11 @@ class SmokeTrainer(entry.SemanticVaeFixedBandTrainer):
         assert math.isclose(self.current_ctc_lambda, expected)
         self.taps = [[], [], []]
         self.last_block = -1
+        self.audio_out = None
 
     def _forward_diagnostics(self, loss, loss_components):
         diagnostics = super()._forward_diagnostics(loss, loss_components)
+        self.audio_out = None
         assert self.last_block == 17 and self.taps == [[i] for i in (*CTC_INDICES, REPA_LAYER)]
         ctc = self.current_ctc_lambda
         assert ("ctc_loss" in loss_components) == (ctc > 0)

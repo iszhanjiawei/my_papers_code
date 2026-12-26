@@ -1,9 +1,9 @@
 """Pinned zero-based taps for this VoxDub 6+12 snapshot."""
 
 MM_LAYERS = 6
-CTC_INDICES = (3, MM_LAYERS)
-REPA_LAYER = 4
-RUN_MARKER = "mm6_audio12"
+CTC_INDICES = (6, 11)
+REPA_LAYER = 13
+RUN_MARKER = "mm6_audio12_ctc7_12_repa14"
 
 
 def validate_depth_allocation(arch):

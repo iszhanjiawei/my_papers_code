@@ -15,11 +15,17 @@ export NCCL_TIMEOUT="${NCCL_TIMEOUT:-1200}"
 export NCCL_IB_DISABLE="${NCCL_IB_DISABLE:-1}"
 export NCCL_P2P_DISABLE="${NCCL_P2P_DISABLE:-1}"
 export NCCL_DEBUG="${NCCL_DEBUG:-WARN}"
+export NO_PROXY="localhost,127.0.0.1,${NO_PROXY:-}" no_proxy="localhost,127.0.0.1,${no_proxy:-}"
 
 preflight_only=0
 if [[ "${1:-}" == "--preflight-only" ]]; then
     preflight_only=1
     shift
+else
+    mkdir -p logs
+    exec 9>logs/train_voxdub_150k.lock
+    flock -n 9 || { echo "This snapshot already has an active trainer" >&2; exit 1; }
+    echo "$$" > logs/train_voxdub_150k.pid
 fi
 
 "$python_bin" -u - "$@" <<'PREFLIGHT'
@@ -59,6 +65,9 @@ steps = [len(BatchSamplerShard(sampler, num_processes=4, process_index=rank, eve
 if len(set(steps)) != 1 or steps[0] * cfg.optim.epochs < cfg.optim.run_until_update * cfg.optim.grad_accumulation_steps:
     raise RuntimeError(f"Check the four-rank training budget: {steps} batches per epoch")
 print(f"VoxDub training in {Path.cwd()}, batches per rank {steps}, stop at {cfg.optim.run_until_update}")
+print(f"CTC blocks {[i + 1 for i in cfg.model.arch.layer_indices_ctc]}, "
+      f"REPA block {cfg.model.arch.repa_layer + 1}, teacher layer {cfg.datasets.repa_teacher_layer}, "
+      f"only save model_{cfg.optim.run_until_update}.pt")
 print(f"Training manifest {dataset.manifest_path}, checkpoints {cfg.ckpts.save_dir}")
 batch = dataset.collate_fn([dataset[i] for i in (0, len(dataset) // 2, len(dataset) - 1)])
 print(f"VoxDub preflight passed: {len(dataset)} rows, latent batch {tuple(batch['mel'].shape)}, "
@@ -89,7 +98,7 @@ if any(gpu not in used or used[gpu] > 500 for gpu in selected):
 GPUS
 
 # This project-wide service reads all event subdirectories for the target snapshot.
-bash scripts/start_voxdub_repa_tensorboard.sh
+bash scripts/start_voxdub_repa_tensorboard.sh 9>&-
 exec "$python_bin" -u -m accelerate.commands.launch \
     --multi_gpu --mixed_precision bf16 --num_machines 1 --dynamo_backend no \
     --num_processes 4 --main_process_port "${TRAIN_PORT:-29649}" \

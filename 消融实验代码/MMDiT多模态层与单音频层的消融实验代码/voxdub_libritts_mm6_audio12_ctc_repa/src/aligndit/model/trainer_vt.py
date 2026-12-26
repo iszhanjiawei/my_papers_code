@@ -4,6 +4,7 @@ import copy
 import gc
 import math
 import os
+from multiprocessing.util import get_temp_dir
 
 import torch
 import torchaudio
@@ -131,6 +132,9 @@ class Trainer_VT(Trainer):
         else:
             generator = None
 
+        # Create the shared socket directory before forking workers on cloud storage.
+        if num_workers:
+            get_temp_dir()
         if self.batch_size_type == "sample":
             train_dataloader = DataLoader(
                 train_dataset,

@@ -595,10 +595,11 @@ class DiT_VT_MMDiT(DiT):
             if self.repa_target_dim is not None or repa_projector_dim is not None:
                 raise ValueError("repa_target_dim/repa_projector_dim require repa_layer")
         else:
-            if type(self.repa_layer) is not int or not 0 <= self.repa_layer < self.n_mm_layers:
+            # Every block emits the audio stream, including the audio-only tail.
+            if type(self.repa_layer) is not int or not 0 <= self.repa_layer < depth:
                 raise ValueError(
-                    "repa_layer must be a zero-based MM-DiT layer index in "
-                    f"[0, {self.n_mm_layers}), got {self.repa_layer!r}"
+                    "repa_layer must be a zero-based backbone layer index in "
+                    f"[0, {depth}), got {self.repa_layer!r}"
                 )
             if type(self.repa_target_dim) is not int or self.repa_target_dim <= 0:
                 raise ValueError(f"repa_target_dim must be a positive integer, got {self.repa_target_dim!r}")

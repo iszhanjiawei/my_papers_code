@@ -1,48 +1,48 @@
-# VoxDub 80h 深度消融 · 6 层多模态 + 12 层纯音频
+# VoxDub 80h · 6+12 · CTC 第 7、12 层 · REPA 第 14 层
 
-本目录是独立的 VoxDub 实验副本。训练使用本地 `src` 中的模型、加载器和独立的 [VoxDub 配置](src/aligndit/config/finetune_voxdub_repa.yaml)。下方上游说明以及目录里早期的 CelebV-Dub 训练和评测记录仅用于追溯。
+从同级的 `voxdub_libritts_mm6_audio12` 独立复制。本实验同时改变两种监督的位置，结果反映两者的联合效果。以[本次训练配置](src/aligndit/config/finetune_voxdub_repa.yaml)为准。下方上游说明和目录中早期的训练记录仅用于追溯。
 
 ## 实验设置
 
-主干共 18 层。第 1 至 6 层执行音频、视频、文本联合注意力，第 7 至 18 层只更新音频并注入 CAM++ 条件。CTC 读取第 4、7 层，REPA 读取第 5 层。文中层号从 1 开始，[配置与校验](src/aligndit/model/depth_allocation.py)从 0 开始。
+主干为 18 层。第 1 至 6 层执行音频、视频、文本联合注意力，沿用双向固定 13 帧窗口。第 7 至 18 层更新音频并注入 CAM++ 条件。下表从 1 开始计数，[代码](src/aligndit/model/depth_allocation.py)从 0 开始。
 
-预训练模型为原始 12+6 的 LibriTTS 50k EMA。迁移保留全部 18 层音频路径，严格排除第 7 至 12 层中缺省的文本和视频分支，共 192 个张量。迁移 610 个张量时按词表重排其中 5 个，另有 6 个 REPA 投影头张量独立初始化。具体清单见权重目录的 `parent_migration.json`。推理时保留同目录的 `speaker_training_contract.json`，加载器会检查层数和监督位置。
+| 输出 | 原实验层号 | 当前层号 | 代码索引 |
+|---|---:|---:|---:|
+| CTC ① | 4 | 7 | 6 |
+| CTC ② | 7 | 12 | 11 |
+| REPA 学生 | 5 | 14 | 13 |
 
-## 单卡自检
+- 两个 40 Hz 字符 CTC 损失取平均。前 10,000 步系数为零，第 10,001 步开始线性增加，第 30,000 步达到 0.03，之后保持不变。
+- REPA 从第一步启用，系数为 0.1。教师沿用冻结的 WavLM-Base+ 第 12 层特征。训练仅使用 VoxDub 80h 训练清单中的 51,994 条记录。
+- 从原实验同一份 LibriTTS 12+6 的 50k EMA 初始化，父模型的 CTC 系数为 0。保留 18 层音频路径和前 6 层文本、视频分支，迁移 610 个张量。下游从第 0 步开始，EMA 计数继承父模型。
+- 4 卡 BF16，每卡最多 3,600 帧、32 条，种子 666。峰值学习率 5e-5，预热 20,000 步，沿用 200 轮学习率计划，每轮 841 次更新，在第 150,000 次更新写出唯一权重并停止。
 
-从项目根目录执行下列命令。先选一张空闲 GPU。自检在独立目录训练 4 步，其中仅 CTC 系数依次取正式训练第 1、10000、10001、30000 步的值。它会检查监督位置、损失与梯度，保存并严格重载 EMA，用一条训练样本做 32 步采样验证。检查通过后清理自检权重，保留 `logs/smoke_*/*/smoke.json` 和 `runs/smoke_*` 的曲线。
+## 验证
+
+进入本目录，先运行 CPU 保存测试，再在空闲 GPU 上运行四步自检。自检通过前向钩子验证三路监督接收的实际张量，检查梯度、CTC 系数和总损失，并用内存中的 EMA 完成 32 步采样。两个测试均不保存模型权重。
 
 ```bash
 source env.sh
-mkdir -p logs
+export PYTHONPATH="$PWD/src"
+python_bin="${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python"
+"$python_bin" -Bu scripts/check_voxdub_saves.py
 bash scripts/start_voxdub_repa_tensorboard.sh
-setsid env PYTHONPATH=src CUDA_VISIBLE_DEVICES=0 ACCELERATE_MIXED_PRECISION=bf16 \
-  "${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python" -u scripts/check_voxdub_depth.py \
-  > logs/depth_smoke.log 2>&1 < /dev/null &
-echo "$!" > logs/depth_smoke.pid
+CUDA_VISIBLE_DEVICES=0 ACCELERATE_MIXED_PRECISION=bf16 "$python_bin" -Bu scripts/check_voxdub_depth.py
 ```
 
 ## 四卡训练
 
-在本目录运行以下命令做预检。它会校验代码来源、训练清单、缓存、词表、预训练权重，以及四个进程每轮的批次数。
-
-```bash
-bash src/aligndit/run/train/finetune_voxdub_repa_4x4090.sh --preflight-only
-```
-
-在四张空闲的 RTX 4090 上启动一轮新训练时使用下面的命令。启动器同时开启本项目的 TensorBoard。训练中的服务器请避免重复启动。
+启动器先校验训练清单、特征缓存、词表、初始化权重和每卡批次数，再启动或复用本项目的 TensorBoard。只做预检可在脚本后加 `--preflight-only`。
 
 ```bash
 mkdir -p logs
-setsid env CUDA_VISIBLE_DEVICES=0,1,2,3 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 bash src/aligndit/run/train/finetune_voxdub_repa_4x4090.sh >> logs/train_voxdub_150k_last5k.log 2>&1 < /dev/null &
-echo "$!" > logs/train_voxdub_150k_last5k.pid
+setsid env CUDA_VISIBLE_DEVICES=0,1,2,3 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 bash src/aligndit/run/train/finetune_voxdub_repa_4x4090.sh >>logs/train_voxdub_150k.log 2>&1 < /dev/null &
 ```
 
-- 训练只读取 `/zjw524/datasets/voxdub_80h/features/aligndit_v1/manifests/train.jsonl` 的 51,994 条记录。验证集 345 条和测试集 672 条单独保留。使用同条分离人声的 CAM++ 声纹和 WavLM-Base+ 第 12 层特征。
-- 从 LibriTTS 第 50,000 步 EMA 初始化，保留原有 159 字符映射。VoxDub 的更新计数从 0 开始。四卡 BF16，每卡 3,600 帧，最多 32 条，种子 666。
-- 峰值学习率 5e-5，预热 20,000 步，原有 200 轮学习率计划，每轮 841 次更新。REPA 系数 0.1，前 10,000 步 CTC 系数为 0，之后线性升至 30,000 步时的 0.03。
-- 每 5,000 步更新 `ckpts.save_dir/model_last.pt`，先写完同目录临时文件再替换。到 150,000 步额外保存唯一的编号权重 `model_150000.pt` 并停止。中断后重新执行同一启动命令，会从最近一次成功保存的模型、EMA、优化器、学习率调度器和步数继续。使用 `PYTHONPATH=src /zjw524/ENTER/envs/aligndit/bin/python scripts/check_voxdub_saves.py` 可在 CPU 上测试保存和恢复。
-- 训练日志位于 `logs/train_voxdub_150k_last5k.log`。TensorBoard 的 PID、端口和日志根目录记录在 `logs/tensorboard_voxdub_repa.json`，本次实验名包含 `mm6_audio12`，损失事件位于本目录的 `runs/`。
+- 启动器 PID 和日志分别位于 `logs/train_voxdub_150k.pid` 和 `logs/train_voxdub_150k.log`。
+- TensorBoard 读取 `runs/`，选择 `VoxDub_mm6_audio12_ctc7_12_repa14_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus_semantic_vae_40hz_VoxDub80h_char`。端口与 PID 见 `logs/tensorboard_voxdub_repa.json`。
+- 仅在 150k 写出 `${ROOT_PREFIX}/zjw524/projects/data/ckpts/VoxDub_mm6_audio12_ctc7_12_repa14_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus_40hz_only150k/model_150000.pt`，内含模型、EMA、优化器和调度器状态。请保留同目录的 `speaker_training_contract.json` 和 `parent_migration.json` 以供推理和复核。
+- 禁用 `model_last.pt` 和中间权重。在 150k 前遇到实例回收或进程退出，重新执行启动命令将从 LibriTTS 父权重重新训练。
 
 ---
 

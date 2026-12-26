@@ -87,8 +87,8 @@ def validate_voxdub_config_ready(model_cfg):
     if model_cfg.model.ctc_lambda != 0.03:
         raise ValueError("Depth ablations retain the 0.03 CTC target weight")
     if (model_cfg.optim.run_until_update != 150_000 or ckpts.save_per_updates != 150_000
-            or ckpts.last_per_updates != 5_000 or ckpts.keep_last_n_checkpoints == 0):
-        raise ValueError("VoxDub saves model_last.pt every 5000 updates and model_150000.pt at the end")
+            or ckpts.last_per_updates != 0 or ckpts.keep_last_n_checkpoints != -1):
+        raise ValueError("This run saves only model_150000.pt at the final update")
     if data.name != VOXDUB_DATASET_NAME:
         raise ValueError("This experiment only trains VoxDub80h")
     if "voxdub" not in Path(model_cfg.ckpts.save_dir).resolve().name.lower():

@@ -1,4 +1,4 @@
-"""Exercise the actual training loop at checkpoint boundaries using a tiny CPU model."""
+"""Exercise the 150k-only save policy on CPU without serializing any weights."""
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,7 +33,18 @@ class TinyDataset:
                     text_lengths=torch.tensor([1]), video=torch.zeros(1, 2, 1), video_lengths=torch.tensor([2]))
 
 
-def run_boundary(cfg, start, folder):
+def run_boundary(cfg, start, folder, *, interrupt=False):
+    def mock_save(payload, path):
+        assert payload["update"] == 150_000
+        assert {"model_state_dict", "ema_model_state_dict", "optimizer_state_dict",
+                "scheduler_state_dict"}.issubset(payload)
+        temporary = Path(path)
+        assert temporary.parent == Path(folder) and temporary.name != "model_150000.pt"
+        # A marker exercises real atomic publication and cleanup without writing tensors.
+        temporary.write_bytes(b"partial" if interrupt else b"complete")
+        if interrupt:
+            raise OSError("simulated interrupted save")
+
     trainer = Trainer_VT.__new__(Trainer_VT)
     trainer.accelerator = Mock(num_processes=1, is_main_process=True, is_local_main_process=False,
                                sync_gradients=True)
@@ -41,7 +52,7 @@ def run_boundary(cfg, start, folder):
     trainer.accelerator.unwrap_model.side_effect = lambda model: model
     trainer.accelerator.accumulate.side_effect = lambda model: nullcontext()
     trainer.accelerator.backward.side_effect = lambda loss: loss.backward()
-    trainer.accelerator.save.side_effect = torch.save
+    trainer.accelerator.save.side_effect = mock_save
     trainer.model = TinyModel()
     trainer.ema_model = Mock()
     trainer.ema_model.state_dict.return_value = {"step": torch.tensor(start)}
@@ -69,40 +80,34 @@ def run_boundary(cfg, start, folder):
 if __name__ == "__main__":
     cfg = OmegaConf.load(Path(__file__).resolve().parents[1] / "src/aligndit/config/finetune_voxdub_repa.yaml")
     assert cfg.optim.run_until_update == cfg.ckpts.save_per_updates == 150000
-    assert cfg.ckpts.last_per_updates == 5000
+    assert cfg.ckpts.last_per_updates == 0
+    assert cfg.ckpts.keep_last_n_checkpoints == -1
     for start, expected_updates in (
-        (0, [2]),  # end of the tiny dataset, outside the rolling interval
-        (4999, [5000, 5001]),
-        (49998, [50000]),
-        (99998, [100000]),
-        (149999, [150000, 150000]),
+        (0, []),
+        (4999, []),
+        (49998, []),
+        (99998, []),
+        (149997, []),
+        (149998, [150000]),
+        (149999, [150000]),
         (150000, []),
     ):
         with TemporaryDirectory() as folder:
             trainer = run_boundary(cfg, start, folder)
             updates = [call.args[0]["update"] for call in trainer.accelerator.save.call_args_list]
             assert updates == expected_updates, (start, updates)
-            expected_files = {"model_last.pt"} if updates else set()
-            if start == 149999:
-                expected_files.add("model_150000.pt")
+            expected_files = {"model_150000.pt"} if updates else set()
             assert {p.name for p in Path(folder).iterdir()} == expected_files
+            if updates:
+                assert (Path(folder) / "model_150000.pt").read_bytes() == b"complete"
             print("start", start, "writes", updates, "files", sorted(expected_files))
-            if not updates:
-                continue
-            # A failed replacement must leave the previous rolling checkpoint recoverable.
-            trainer.accelerator.save.side_effect = OSError("simulated interrupted save")
-            try:
-                trainer.save_checkpoint(updates[-1] + 1, last=True)
-            except OSError as exc:
-                assert str(exc) == "simulated interrupted save"
-            else:
-                raise AssertionError("Expected the interrupted save to fail")
-            assert {p.name for p in Path(folder).iterdir()} == expected_files
-            saved_value = trainer.model.value.detach().clone()
-            trainer.model.value.detach().zero_()
-            trainer.optimizer.state.clear()
-            trainer.scheduler.last_epoch = -1
-            assert trainer.load_checkpoint() == updates[-1]
-            assert torch.equal(trainer.model.value, saved_value)
-            assert trainer.optimizer.state and trainer.scheduler.last_epoch > 0
-            trainer.ema_model.load_state_dict.assert_called_once_with({"step": torch.tensor(start)})
+
+    with TemporaryDirectory() as folder:
+        try:
+            run_boundary(cfg, 149999, folder, interrupt=True)
+        except OSError as exc:
+            assert str(exc) == "simulated interrupted save"
+        else:
+            raise AssertionError("Expected the interrupted save to fail")
+        assert not list(Path(folder).iterdir()), "Failed save left a partial file"
+        print("Interrupted 150k save left no files")
