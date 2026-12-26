@@ -5,8 +5,8 @@
 \subsection{Datasets}
 \label{subsec:datasets}
 
-Our \emph{cross-speaker} evaluation spans two English datasets with
-a range of speaking styles and recording environments.
+We train and evaluate models separately on CelebV-Dub and VoxDub-EN-80h.
+We reserve CrossDub-Bench (Section~\ref{sec:crossdub}) for evaluation only.
 
 \paragraph{CelebV-Dub.}
 This dataset draws expressive English dialogue from vlogs, dramas,
@@ -29,6 +29,39 @@ channels, 160 of which contribute a single clip each. All source videos
 are held out from training and validation. The clips last 5--9~s and
 span close-ups of news presenters and vloggers, podcast recordings,
 classroom lectures, and wider shots of speakers on stage.
+
+% Queue the two-column results table for the page with the comparison.
+\begin{table*}[t]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l*{6}{c}@{}}
+\toprule
+& \multicolumn{3}{c}{CelebV-Dub} & \multicolumn{3}{c}{VoxDub-EN-80h} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Method & SPKSIM$\uparrow$ & WER (\%)$\downarrow$ & AVSync$\uparrow$
+       & SPKSIM$\uparrow$ & WER (\%)$\downarrow$ & AVSync$\uparrow$ \\
+\midrule
+Ground truth (GT) & 1.00 & 3.53 & 1.00 & 1.00 & 2.19 & 1.00 \\
+\midrule
+HPMDubbing     & 0.03 & 35.72 & 0.14 & 0.07 & 17.55 & 0.40 \\
+StyleDubber    & 0.12 & \underline{4.33} & 0.26 & 0.16 & 2.65 & 0.17 \\
+Speaker2Dubber & 0.11 & 17.75 & 0.20 & 0.16 & 4.07 & 0.12 \\
+ProDubber      & 0.19 & 12.83 & 0.12 & 0.26 & \underline{2.19} & 0.13 \\
+AlignDiT       & \underline{0.33} & 6.27 & \underline{0.45}
+               & \underline{0.48} & 3.71 & \underline{0.44} \\
+\midrule
+JointDub (ours) & \textbf{0.45} & \textbf{4.29} & \textbf{0.52}
+                & \textbf{0.56} & \textbf{2.16} & \textbf{0.48} \\
+\bottomrule
+\end{tabular*}
+\caption{Objective results for cross-speaker dubbing. The GT row
+reports WER on the original speech and uses 1.00 as the reference
+value for SPKSIM and AVSync. Arrows indicate the preferred direction.
+Bold and underlining mark the best and second-best scores among
+dubbing systems, respectively.}
+\label{tab:cross_speaker_objective}
+\end{table*}
 
 \subsection{Evaluation Metrics}
 \label{subsec:evaluation_metrics}
@@ -93,38 +126,6 @@ ProDubber~\citep{zhang2025produbber}, and
 AlignDiT~\citep{choi2025aligndit}. Table~\ref{tab:cross_speaker_objective}
 shows that JointDub achieves the lowest WER and the highest SPKSIM
 and AVSync among the six systems on both datasets.
-
-\begin{table*}[t]
-\centering
-\small
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l*{6}{c}@{}}
-\toprule
-& \multicolumn{3}{c}{CelebV-Dub} & \multicolumn{3}{c}{VoxDub-EN-80h} \\
-\cmidrule(lr){2-4}\cmidrule(l){5-7}
-Method & SPKSIM$\uparrow$ & WER (\%)$\downarrow$ & AVSync$\uparrow$
-       & SPKSIM$\uparrow$ & WER (\%)$\downarrow$ & AVSync$\uparrow$ \\
-\midrule
-Ground truth (GT) & 1.00 & 3.53 & 1.00 & 1.00 & 2.19 & 1.00 \\
-\midrule
-HPMDubbing     & 0.03 & 35.72 & 0.14 & 0.07 & 17.55 & 0.40 \\
-StyleDubber    & 0.12 & \underline{4.33} & 0.26 & 0.16 & 2.65 & 0.17 \\
-Speaker2Dubber & 0.11 & 17.75 & 0.20 & 0.16 & 4.07 & 0.12 \\
-ProDubber      & 0.19 & 12.83 & 0.12 & 0.26 & \underline{2.19} & 0.13 \\
-AlignDiT       & \underline{0.33} & 6.27 & \underline{0.45}
-               & \underline{0.48} & 3.71 & \underline{0.44} \\
-\midrule
-JointDub (ours) & \textbf{0.45} & \textbf{4.29} & \textbf{0.52}
-                & \textbf{0.56} & \textbf{2.16} & \textbf{0.48} \\
-\bottomrule
-\end{tabular*}
-\caption{Objective results for cross-speaker dubbing. The GT row
-reports WER on the original speech and uses 1.00 as the reference
-value for SPKSIM and AVSync. Arrows indicate the preferred direction.
-Bold and underlining mark the best and second-best scores among
-dubbing systems, respectively.}
-\label{tab:cross_speaker_objective}
-\end{table*}
 
 % Replace all MOS entries and their uncertainty terms after the listening
 % study, add MOS-Sync, and revise the caption and discussion together.

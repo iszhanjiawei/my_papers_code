@@ -1,0 +1,43 @@
+% !TeX root = manuscript.tex
+% Queue the full-width figure before the heading so they can share a page.
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/CrossDub-Bench.pdf}
+  \caption{\textbf{CrossDub-Bench.}
+    (a) Example frames and shares of the 1,000 targets by program format.
+    (b) Light dots show each clip's median face height relative to frame height.
+    Dark dots and bars give the median and interquartile range by format.
+    (c) The dotted line marks the speaker similarity cutoff of 0.15.
+    (d) Each dot represents one pair. The line marks a reference share of 30\% of the combined duration.}
+  \label{fig:crossdub}
+\end{figure*}
+
+\section{CrossDub-Bench}
+\label{sec:crossdub}
+
+We introduce \emph{CrossDub-Bench} to test whether a system can follow
+one person's lip movements while reproducing another's voice from
+just 2--3~s of speech. The benchmark comprises 1,000 English clips
+(1.93 hours) from
+SpeakerVid-5M~\citep{zhang2025speakervid} and VoxDub~\citep{wang2026voxdub}.
+
+\paragraph{Visual diversity.}
+We select one target per video across 196 YouTube channels. To limit
+repetition of studio backgrounds and camera setups, we compare both
+full frames and their outer regions. Figure~\ref{fig:crossdub}(a,b)
+shows how framing varies by program format. Median face height is
+26\% of frame height in speeches and 39\% in vlogs.
+
+\paragraph{Cross-speaker pairing.}
+DiverseDub~\citep{cong2026ultradub} uses another utterance by the
+speaker on screen. We pair each silent video and script with a
+transcribed recording from a different speaker on another channel.
+We screen out likely speaker matches with CAM++~\citep{wang2023campplus}
+and WavLM~\citep{chen2022wavlm} (Figure~\ref{fig:crossdub}(c)).
+
+\paragraph{Short references.}
+Targets span four one-second bins from 5 to 9~s, with 250 clips each.
+We cap the combined duration at 12~s and the reference share at 30\%
+(Figure~\ref{fig:crossdub}(d)). Across pairs, the mean reference
+duration is 2.45~s and the mean share is 26.3\%. Appendix~\ref{sec:crossdub_construction}
+describes the construction and quantifies visual diversity.

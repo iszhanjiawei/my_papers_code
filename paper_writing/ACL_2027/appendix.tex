@@ -91,3 +91,67 @@ With endpoints and advantages held fixed, the minibatch loss is
 \end{equation}
 
 \input{methods/progressive_training}
+
+\section{CrossDub-Bench Construction}
+\label{sec:crossdub_construction}
+
+\paragraph{Sources and screening.}
+SpeakerVid-5M contributes 848 targets and VoxDub contributes 152.
+No target or reference shares a video ID with our training or test
+splits of CelebV-Dub or VoxDub-EN-80h. We check face tracks,
+audiovisual synchrony, audio quality, and transcripts. We manually
+review the 604 pairs flagged by quality checks or transcription
+disagreements with automatic speech recognition, correcting 209 target
+and 54 distinct reference transcripts. The other 396 pairs pass
+automatic screening.
+
+\paragraph{Shot selection.}
+At 20\%, 50\%, and 80\% of each clip, we encode the full frame and
+a view joining the outer 27\% on each side. We average
+DFN5B-CLIP ViT-H/14~\citep{fang2024dfn} features over time per view.
+We weight the full-frame and side-view cosine similarities by 0.4
+and 0.6, adding 0.025 for clips from the same channel.
+An integer program favors coverage of channels and complete-linkage
+clusters (threshold 0.72) while excluding pairs scoring at least 0.86.
+The targets span 694 clusters. We infer program formats from frames,
+channels, titles, and transcripts, retaining nine manual labels
+alongside 991 automatic labels.
+
+\paragraph{Speaker screening.}
+For both CAM++ and WavLM, cosine similarity must be below 0.50
+between any two targets and at most 0.15 within each target--reference
+pair. These filters cannot guarantee distinct identities across the
+benchmark. Of 729 references, 458 occur once and 271 twice.
+We withhold the original target speech at inference.
+
+\begin{table}[tb]
+  \centering
+  \small
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrr@{}}
+    \toprule
+    Test set & Clips & Full & Matched \\
+    \midrule
+    CelebV-Dub      & 213   & 15.43 & 15.34 \\
+    VoxDub-EN-80h   & 200   & 46.34 & 46.34 \\
+    CrossDub-Bench  & 1,000 & 46.56 & 35.86 \\
+    \bottomrule
+  \end{tabular*}
+  \caption{Full-frame Vendi Scores for all targets and for matched
+    sets of 200 clips. Higher scores indicate greater visual diversity.}
+  \label{tab:crossdub_diversity}
+\end{table}
+
+\paragraph{Visual diversity.}
+Following \citet{cong2026ultradub}, we compute the Vendi
+Score~\citep{friedman2023vendi} with DINOv2-S/14~\citep{oquab2024dinov2}.
+We resize full frames at 10\%, 30\%, 50\%, 70\%, and 90\% of each clip
+to $224\times224$ pixels and average their class token features.
+For $n$ clips, the score is $\exp(-\sum_i\lambda_i\log\lambda_i)$,
+where $\lambda_i$ are the eigenvalues of the clip cosine similarity
+matrix divided by $n$.
+
+For sets larger than 200 clips, we average scores over 100 random
+subsets of 200 clips sampled without replacement. At this size,
+CrossDub-Bench falls between the two other sets
+(Table~\ref{tab:crossdub_diversity}). Its full set covers five times
+as many source videos as the VoxDub-EN-80h test set at a similar score.
