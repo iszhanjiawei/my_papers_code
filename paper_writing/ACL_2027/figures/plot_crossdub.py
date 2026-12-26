@@ -42,7 +42,7 @@ EXAMPLES = {
 INK, GRAY, GRID = "#162F44", "#465F6F", "#DDE6EB"
 TEAL, BLUE, ORANGE = "#007E76", "#2C589A", "#B34E0E"
 WIDTH_MM = 160
-WIDTH, HEIGHT = WIDTH_MM * 72 / 25.4, 156
+WIDTH, HEIGHT = WIDTH_MM * 72 / 25.4, 186
 mpl.rcParams.update({
     "font.family": "sans-serif", "font.sans-serif": ["DejaVu Sans"],
     "font.size": 7, "text.color": INK, "axes.labelcolor": INK,
@@ -144,31 +144,42 @@ def draw(values, examples):
     def column(key):
         return np.array([d[key] for d in values])
 
-    # The only selection is one illustration per label. No cropping or retouching.
+    # Align the example, prevalence and shot scale of each format on one row.
+    counts = Counter(column("format"))
+    formats = sorted(EXAMPLES, key=lambda k: -counts[k])
+    top, bottom = 15, HEIGHT - 21
+    pitch = (bottom - top) / len(formats)
     title(0, 1.8, "(a) Program formats")
-    for i, name in enumerate(EXAMPLES):
-        x, y = 59.5 * (i % 3), 15 + 47.8 * (i // 3)
-        ax = box(x, y, 56.9, 56.9 * 9 / 16)
-        ax.imshow(midpoint(examples[name]), interpolation="lanczos")
-        ax.set_axis_off()
-        pct = 100 * np.mean(column("format") == name)
-        ax.text(.981, .026, f"{pct:.1f}%", transform=ax.transAxes,
-                color="white", fontsize=6.7, weight="bold", va="bottom", ha="right",
-                bbox=dict(edgecolor="none", facecolor=INK, boxstyle="square,pad=0.11"))
-        fig.text((x + 28.45) / WIDTH, 1 - (y + 33.6) / HEIGHT,
-                 name, fontsize=7.1, va="top", ha="center")
+    title(211, 1.8, "(b) Face height")
+    share = box(90, top, 108, bottom - top)
+    ax = box(211, top, 101, bottom - top)
+    for panel in (share, ax):
+        panel.set_ylim(len(formats) - .5, -.5)
+        panel.set_yticks([])
+        panel.spines["left"].set_visible(False)
+        panel.set_axisbelow(True)
+        panel.grid(axis="x", color=GRID, lw=.5)
 
-    title(187, 1.8, "(b) Face height")
-    ax = box(242, 14, 72, 121)
+    share.set_xlim(0, 45)
+    share.set_xticks([0, 10, 20, 30, 40])
+    share.set_xlabel("Share of targets (%)", labelpad=1.6)
     ax.set_xlim(0, 88)
     ax.set_xticks([0, 20, 40, 60, 80])
     ax.set_xlabel("Frame height (%)", labelpad=1.6)
-    ax.set_ylim(len(EXAMPLES) - .5, -.5)
-    ax.set_yticks(range(len(EXAMPLES)), EXAMPLES.keys())
-    ax.tick_params(axis="y", length=0, pad=3)
-    ax.spines["left"].set_visible(False)
-    ax.grid(axis="x", color=GRID, lw=.5)
-    for i, name in enumerate(EXAMPLES):
+    for i, name in enumerate(formats):
+        # The unmodified midpoint is an illustration, independent of the bar width.
+        y = top + pitch * (i + .5)
+        h = pitch - 1.5
+        frame = box(0, y - h / 2, h * 16 / 9, h)
+        frame.imshow(midpoint(examples[name]), interpolation="lanczos")
+        frame.set_axis_off()
+        fig.text(31.5 / WIDTH, 1 - y / HEIGHT, name, fontsize=7.4, va="center")
+        pct = 100 * counts[name] / len(values)
+        share.barh(i, pct, height=.50, color=BLUE, linewidth=0)
+        share.annotate(f"{pct:.1f}%", (pct, i), xytext=(3, 0), textcoords="offset points",
+                       ha="left", va="center", color=INK, fontsize=7.1, weight="bold",
+                       bbox=dict(facecolor="white", edgecolor="none", pad=.25))
+
         data = column("face_pct")[column("format") == name]
         lo, med, hi = np.percentile(data, [25, 50, 75])
         print(name, len(data), np.round([lo, med, hi], 2))
@@ -181,7 +192,7 @@ def draw(values, examples):
         ax.scatter(med, i, s=12, c=INK, edgecolor="white", linewidth=.45, zorder=3)
 
     title(326, 1.8, "(c) Speaker similarity")
-    ax = box(347, 15, 103, 44)
+    ax = box(347, 15, 103, 56)
     edges = np.linspace(-.33, .15, 25)
     for key, label, color, ls in [("camp", "CAM++", BLUE, "-"),
                                   ("wavlm", "WavLM", TEAL, "--")]:
@@ -198,8 +209,8 @@ def draw(values, examples):
               borderaxespad=.22, labelspacing=.24, fontsize=6.5)
     ax.set_xlabel("Cosine similarity", labelpad=1.6)
 
-    title(326, 82, "(d) Paired durations")
-    ax = box(347, 98, 103, 37)
+    title(326, 98, "(d) Paired durations")
+    ax = box(347, 113, 103, bottom - 113)
     ax.scatter(column("target_s"), column("reference_s"), s=2.1, color=BLUE,
                linewidths=0, alpha=.42)
     ax.plot([5, 7], [15 / 7, 3], color=ORANGE, lw=1.1)

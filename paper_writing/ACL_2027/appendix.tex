@@ -96,7 +96,9 @@ With endpoints and advantages held fixed, the minibatch loss is
 \label{sec:crossdub_construction}
 
 \paragraph{Sources and screening.}
-SpeakerVid-5M contributes 848 targets and VoxDub contributes 152.
+We select one target per source video across 196 YouTube channels.
+SpeakerVid-5M~\citep{zhang2025speakervid} contributes 848 targets
+and VoxDub~\citep{wang2026voxdub} contributes 152.
 No target or reference shares a video ID with our training or test
 splits of CelebV-Dub or VoxDub-EN-80h. We check face tracks,
 audiovisual synchrony, audio quality, and transcripts. We manually
@@ -115,14 +117,26 @@ An integer program favors coverage of channels and complete-linkage
 clusters (threshold 0.72) while excluding pairs scoring at least 0.86.
 The targets span 694 clusters. We infer program formats from frames,
 channels, titles, and transcripts, retaining nine manual labels
-alongside 991 automatic labels.
+alongside 991 automatic labels. To measure framing, we take the median
+ratio of face box height to frame height over each clip. The median
+across clips is 26\% for speeches and 39\% for vlogs
+(Figure~\ref{fig:crossdub}(b)).
 
-\paragraph{Speaker screening.}
-For both CAM++ and WavLM, cosine similarity must be below 0.50
+\paragraph{Cross-speaker pairing.}
+We pair each silent video and its script with a transcribed recording
+from a different channel. For both CAM++~\citep{wang2023campplus}
+and WavLM~\citep{chen2022wavlm}, cosine similarity must be below 0.50
 between any two targets and at most 0.15 within each target--reference
 pair. These filters cannot guarantee distinct identities across the
 benchmark. Of 729 references, 458 occur once and 271 twice.
 We withhold the original target speech at inference.
+
+\paragraph{Reference duration.}
+We select 250 targets in each of four one-second bins spanning
+5--9~s. For target duration $t$ and reference duration $r$ in seconds,
+we require $2\leq r\leq 3$, $t+r\leq 12$, and $r/(t+r)\leq 0.30$.
+Across all 1,000 pairs, the mean reference duration is 2.45~s and
+the mean reference share is 26.3\%.
 
 \begin{table}[tb]
   \centering
@@ -142,8 +156,8 @@ We withhold the original target speech at inference.
 \end{table}
 
 \paragraph{Visual diversity.}
-Following \citet{cong2026ultradub}, we compute the Vendi
-Score~\citep{friedman2023vendi} with DINOv2-S/14~\citep{oquab2024dinov2}.
+We compute the Vendi Score~\citep{friedman2023vendi} using
+DINOv2-S/14~\citep{oquab2024dinov2} features.
 We resize full frames at 10\%, 30\%, 50\%, 70\%, and 90\% of each clip
 to $224\times224$ pixels and average their class token features.
 For $n$ clips, the score is $\exp(-\sum_i\lambda_i\log\lambda_i)$,
