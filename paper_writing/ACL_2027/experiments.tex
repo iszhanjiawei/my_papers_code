@@ -136,6 +136,25 @@ In Tables~\ref{tab:celebvdub_objective} and~\ref{tab:voxdub_objective},
 the ground truth (GT) rows give WER on the original speech and
 self-similarities for the reference voice and original audiovisual pair.
 
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/Attention.pdf}
+  \caption{\textbf{Frame-to-text attention on the same CelebV-Dub clip.}
+    Dashed lines mark the frame and text boundaries. Color shows the
+    fraction of 32 sampling steps that select the displayed token.
+    The lower panels enlarge the orange boxes ($\pm200$~ms).}
+  \label{fig:attention}
+\end{figure}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/Mel-Spectrogram.pdf}
+  \caption{\textbf{Mel-spectrograms on VoxDub-EN-80h.}
+    Each row compares the original speech (GT) and six dubs of the same video.
+    Frequency increases upward. Brighter colors indicate higher relative power.}
+  \label{fig:mel}
+\end{figure*}
+
 \subsubsection*{Results on the CelebV-Dub Benchmark}
 As shown in Table~\ref{tab:celebvdub_objective}, JointDub ranks
 first on all three metrics. AlignDiT is the strongest
@@ -194,18 +213,9 @@ of AlignDiT on EMOSIM (0.75 vs.\ 0.74) and second on WER
 (4.10\%). ProDubber has the lowest WER (3.43\%) and the
 lowest AVSync (0.10).
 
-\begin{figure*}[!t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/Mel-Spectrogram.pdf}
-  \caption{\textbf{Mel-spectrograms on VoxDub-EN-80h.}
-    Each row compares the original speech (GT) and six dubs of the same video.
-    Frequency increases upward. Brighter colors indicate higher relative power.}
-  \label{fig:mel}
-\end{figure*}
-
 % Replace the illustrative scores and uncertainty terms together with
 % the discussion once the listening study is complete.
-\begin{table}[t]
+\begin{table}[ht]
   \centering
   \fontsize{8}{9.5}\selectfont
   \setlength{\tabcolsep}{1pt}
@@ -233,17 +243,6 @@ lowest AVSync (0.10).
     placeholders} pending the listening study.}
   \label{tab:cross_speaker_mos}
 \end{table}
-
-\noindent\begin{minipage}{\columnwidth}
-  \captionsetup{type=figure}
-  \centering
-  \includegraphics[width=\columnwidth]{figures/Attention.pdf}
-  \caption{\textbf{Frame-to-text attention on the same CelebV-Dub clip.}
-    Dashed lines mark the frame and text boundaries. Color shows the
-    fraction of 32 sampling steps that select the displayed token.
-    The lower panels enlarge the orange boxes ($\pm200$~ms).}
-  \label{fig:attention}
-\end{minipage}\par\medskip
 
 \subsubsection*{Subjective MOS Evaluation}
 Following \citet{cong2026ultradub}, we designed a five-point mean
