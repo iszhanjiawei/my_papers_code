@@ -50,7 +50,7 @@ speech. We compute the mean framewise cosine similarity between
 their joint AV-HuBERT features~\citep{shi2022avhubert}. We average
 SPKSIM and AVSync over utterances. Higher values are better for both.
 
-% Queue the two single-column tables to appear alongside Section 5.4.
+% Keep the two benchmarks in one column with separate captions and link targets.
 \begin{table}[t]
   \centering
   \small
@@ -75,6 +75,29 @@ SPKSIM and AVSync over utterances. Higher values are better for both.
     the best and second-best dubbing systems. Insertions can raise
     WER above 100\%, as in HPMDubbing (2,419 edits for 2,378 words).}
   \label{tab:celebvdub_objective}
+
+  \vspace{\floatsep}
+  \nextfloat
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lccc@{}}
+    \toprule
+    Method & WER (\%)$\downarrow$ & SPKSIM$\uparrow$ & AVSync$\uparrow$ \\
+    \midrule
+    GT             & 2.19 & 1.00 & 1.00 \\
+    \midrule
+    HPMDubbing     & 17.55 & 0.07 & 0.40 \\
+    StyleDubber    & 2.65 & 0.16 & 0.17 \\
+    Speaker2Dubber & 4.07 & 0.16 & 0.12 \\
+    ProDubber      & \underline{2.19} & 0.26 & 0.13 \\
+    AlignDiT       & 3.71 & \underline{0.48} & \underline{0.44} \\
+    \midrule
+    JointDub (ours) & \textbf{2.16} & \textbf{0.56} & \textbf{0.48} \\
+    \bottomrule
+  \end{tabular*}
+  \caption{VoxDub-EN-80h (200 clips, 2--3~s of reference speech).
+    For ProDubber, we use the checkpoint after 100,000 updates
+    in the second training stage. Bold and underlining follow
+    Table~\ref{tab:celebvdub_objective}.}
+  \label{tab:voxdub_objective}
 \end{table}
 
 \subsection{Implementation Details}
@@ -113,33 +136,6 @@ recording. The reference speaker differs from the person on screen.
 For ground truth (GT), we report WER on the original speech.
 The two values of 1.00 denote self-similarities of the reference
 recording (SPKSIM) and the original audiovisual pair (AVSync).
-
-\begin{table}[t]
-  \centering
-  \small
-  \setlength{\tabcolsep}{2pt}
-  \renewcommand{\arraystretch}{1.08}
-  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lccc@{}}
-    \toprule
-    Method & WER (\%)$\downarrow$ & SPKSIM$\uparrow$ & AVSync$\uparrow$ \\
-    \midrule
-    GT             & 2.19 & 1.00 & 1.00 \\
-    \midrule
-    HPMDubbing     & 17.55 & 0.07 & 0.40 \\
-    StyleDubber    & 2.65 & 0.16 & 0.17 \\
-    Speaker2Dubber & 4.07 & 0.16 & 0.12 \\
-    ProDubber      & \underline{2.19} & 0.26 & 0.13 \\
-    AlignDiT       & 3.71 & \underline{0.48} & \underline{0.44} \\
-    \midrule
-    JointDub (ours) & \textbf{2.16} & \textbf{0.56} & \textbf{0.48} \\
-    \bottomrule
-  \end{tabular*}
-  \caption{VoxDub-EN-80h (200 clips, 2--3~s of reference speech).
-    For ProDubber, we use the checkpoint after 100,000 updates
-    in the second training stage. Bold and underlining follow
-    Table~\ref{tab:celebvdub_objective}.}
-  \label{tab:voxdub_objective}
-\end{table}
 
 \subsubsection*{Results on the CelebV-Dub Benchmark}
 As shown in Table~\ref{tab:celebvdub_objective}, JointDub ranks
