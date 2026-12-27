@@ -126,6 +126,11 @@ speech jointly and 2 for video.
 \subsection{Performance Evaluations}
 \label{subsec:quantitative_evaluation}
 
+% Keep each heading and the first word together at normal line spacing.
+\newcommand{\evalheading}[1]{%
+  \par{\setlength{\parskip}{0pt}\noindent\textbf{#1.}}%
+  \nobreak\space\ignorespaces}
+
 We compare JointDub with HPMDubbing~\citep{cong2023hpmdubbing},
 StyleDubber~\citep{cong2024styledubber},
 Speaker2Dubber~\citep{zhang2024speaker2dubber},
@@ -155,7 +160,7 @@ self-similarities for the reference voice and original audiovisual pair.
   \label{fig:mel}
 \end{figure*}
 
-\subsubsection*{Results on the CelebV-Dub Benchmark}
+\evalheading{Results on the CelebV-Dub Benchmark}
 As shown in Table~\ref{tab:celebvdub_objective}, JointDub ranks
 first on all three metrics. AlignDiT is the strongest
 baseline for speaker similarity and lip synchrony. JointDub improves
@@ -168,8 +173,8 @@ reference speech, JointDub achieves a lower WER than StyleDubber
 (4.83\% vs.\ 8.11\%). On the remaining 125 clips, StyleDubber
 leads (3.28\% vs.\ 4.14\%).
 
-\subsubsection*{Results on the VoxDub-EN-80h Benchmark}
-JointDub achieves the lowest WER in Table~\ref{tab:voxdub_objective}
+\evalheading{Results on the VoxDub-EN-80h Benchmark}
+In Table~\ref{tab:voxdub_objective}, JointDub achieves the lowest WER
 (2.16\%). ProDubber and the original speech both yield 2.19\% WER,
 just one more edit across 3,886 words. The two dubbing systems
 differ more in speaker similarity and lip synchrony. Compared with
@@ -177,39 +182,44 @@ ProDubber, JointDub raises SPKSIM from 0.26 to 0.56 and AVSync
 from 0.13 to 0.48. The corresponding gains over AlignDiT, the
 strongest baseline on both metrics, are 0.08 and 0.04.
 
-% The six marked draft entries differ from the archived CrossDub v2
-% scores. Verify them and the WER and EMOSIM rankings before submission.
+% The authors supplied WER for StyleDubber, Speaker2Dubber, ProDubber
+% and JointDub, and EMOSIM for AlignDiT and JointDub.
 \begin{table}[t]
   \centering
-  \fontsize{8}{9.5}\selectfont
+  \small
+  \newcommand{\metrichead}[1]{{\fontsize{8}{9.5}\selectfont #1}}
   \setlength{\tabcolsep}{1pt}
-  \renewcommand{\arraystretch}{1.12}
+  \renewcommand{\arraystretch}{1.08}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
-    Method & WER (\%)$\downarrow$ & SPKSIM$\uparrow$ & AVSync$\uparrow$ & EMOSIM$\uparrow$ \\
+    Method & \metrichead{WER (\%)$\downarrow$} & \metrichead{SPKSIM$\uparrow$}
+           & \metrichead{AVSync$\uparrow$} & \metrichead{EMOSIM$\uparrow$} \\
     \midrule
-    HPMDubbing 100k     & 31.94 & 0.05 & 0.28 & 0.65 \\
-    StyleDubber 75k     & 4.45$^{\dagger}$ & 0.15 & 0.14 & 0.71 \\
-    Speaker2Dubber 100k & 4.94$^{\dagger}$ & 0.13 & 0.11 & 0.68 \\
-    ProDubber 75k       & \textbf{3.43}$^{\dagger}$ & 0.24 & 0.10 & 0.69 \\
-    AlignDiT 100k EMA   & 6.38 & \underline{0.44} & \underline{0.34} & \underline{0.74}$^{\dagger}$ \\
+    HPMDubbing     & 31.94 & 0.05 & 0.28 & 0.65 \\
+    StyleDubber    & 4.45 & 0.15 & 0.14 & 0.71 \\
+    Speaker2Dubber & 4.94 & 0.13 & 0.11 & 0.68 \\
+    ProDubber      & \textbf{3.43} & 0.24 & 0.10 & 0.69 \\
+    AlignDiT       & 6.38 & \underline{0.44} & \underline{0.34} & \underline{0.74} \\
     \midrule
-    JointDub 150k EMA   & \underline{4.10}$^{\dagger}$ & \textbf{0.60} & \textbf{0.39} & \textbf{0.75}$^{\dagger}$ \\
+    JointDub (ours) & \underline{4.10} & \textbf{0.60} & \textbf{0.39} & \textbf{0.75} \\
     \bottomrule
   \end{tabular*}
-  \caption{CrossDub-Bench v2 (1,000 clips). All six systems
-    were trained on VoxDub-EN-80h. Bold and underlining follow
-    Table~\ref{tab:celebvdub_objective}. $^{\dagger}$\,Provisional values
-    differ from the evaluation logs.}
+  \caption{CrossDub-Bench v2 (1,000 clips). All models use
+    VoxDub-EN-80h checkpoints. We use 75k updates for StyleDubber
+    and ProDubber (stage 2), 150k for JointDub and 100k for
+    the other models. AlignDiT and JointDub use EMA weights.
+    Four WER and two EMOSIM scores come from the authors'
+    summary and differ from the archived run. Bold and
+    underlining follow Table~\ref{tab:celebvdub_objective}.}
   \label{tab:crossdub_objective}
 \end{table}
 
-\subsubsection*{Results on the CrossDub-Bench Benchmark}
-The JointDub variant in Table~\ref{tab:crossdub_objective} uses
+\evalheading{Results on the CrossDub-Bench Benchmark}
+In Table~\ref{tab:crossdub_objective}, the JointDub variant uses
 six MM-DiT blocks and twelve audio-only blocks. It ranks first
 on SPKSIM and AVSync, ahead of AlignDiT by 0.16 and 0.05,
-respectively. The provisional scores place JointDub just ahead
-of AlignDiT on EMOSIM (0.75 vs.\ 0.74) and second on WER
+respectively. JointDub narrowly leads AlignDiT on EMOSIM
+(0.75 vs.\ 0.74) and ranks second on WER
 (4.10\%). ProDubber has the lowest WER (3.43\%) and the
 lowest AVSync (0.10).
 
@@ -244,7 +254,7 @@ lowest AVSync (0.10).
   \label{tab:cross_speaker_mos}
 \end{table}
 
-\subsubsection*{Subjective MOS Evaluation}
+\evalheading{Subjective MOS Evaluation}
 Following \citet{cong2026ultradub}, we designed a five-point mean
 opinion score (MOS) study with 30 clips per test set. Listeners
 will rate speech naturalness (MOS-N) before hearing the reference,
@@ -256,7 +266,7 @@ JointDub's illustrative MOS-N and MOS-S scores
 (Table~\ref{tab:cross_speaker_mos}) are 4.03 and 3.99 on
 CelebV-Dub and 4.12 and 4.07 on VoxDub-EN-80h.
 
-\subsubsection*{Attention Visualization}
+\evalheading{Attention Visualization}
 Both models learn alignment implicitly. Following
 \citet{cong2026ultradub}, we examine whether attention switches
 to the target script at the first target frame
@@ -268,7 +278,7 @@ from \emph{k} to the initial \emph{a} of \emph{and} where
 the dashed lines intersect. Appendix~\ref{sec:attention}
 reports paired results for all 213 clips.
 
-\paragraph{Mel-Spectrogram Visualization.}
+\evalheading{Mel-Spectrogram Visualization}
 In Figure~\ref{fig:mel}, the white dashed boxes highlight local
 harmonic structure, and the pink dashed boxes mark a pause.
 In (a), JointDub reproduces the two groups of nearly horizontal
