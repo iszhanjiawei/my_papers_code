@@ -53,24 +53,20 @@ def guides(ax, cut):
 def path_figure(data):
     """Show one paired input at native resolution and a common time scale."""
     import matplotlib.patheffects as effects
-    from matplotlib.colors import LinearSegmentedColormap
     from matplotlib.patches import Rectangle
 
     for key in ("index", "id", "ref_id", "reference_chars"):
         assert data["aligndit_" + key] == data["ours_" + key]
-    cmap = LinearSegmentedColormap.from_list("boundary", [
-        "#101b37", "#1d4572", "#118487", "#50c5a4", "#efe672", "#fff9bf",
-    ], N=256)
-    orange, rust = "#ff9358", "#a5401e"
+    cmap = mpl.colormaps["viridis"]
     width, height = COLUMN_MM * 72 / 25.4, 197
     fig = plt.figure(figsize=(width / 72, height / 72))
 
     def axes(x, y, w, h):
         return fig.add_axes([x / width, 1 - (y+h) / height, w / width, h / height])
 
-    def text(x, y, value, size=6, bold=False, **kwargs):
+    def text(x, y, value, size=6, bold=False, color="black", **kwargs):
         fig.text(x / width, 1-y / height, value, fontsize=size, ha="center",
-                 va="center", weight="bold" if bold else "normal", **kwargs)
+                 va="center", weight="bold" if bold else "normal", color=color, **kwargs)
 
     def heatmap(ax, cells, bounds):
         im = ax.imshow(cells, extent=bounds, origin="lower", aspect="auto",
@@ -109,13 +105,13 @@ def path_figure(data):
         extent = (-p*frame_ms, (len(path)-p)*frame_ms, -cut, chars-cut)
         im = heatmap(ax, cells, extent)
         ax.add_patch(Rectangle((-ms, -tokens), 2*ms, 2*tokens, zorder=3,
-                               edgecolor=orange, facecolor="none", linewidth=.8))
+                               edgecolor="#ff9358", facecolor="none", linewidth=.8))
         zero = x + w*p/len(path)
         text((zero+x)/2, 109.3, "Reference\nframes", 5.95, linespacing=1.05)
         text(zero, top+full_h-4.4, "0", 5.9, color="white",
              bbox=dict(facecolor=cmap(0), edgecolor="none", pad=.1))
         text((zero+x+w)/2, 109.3, "Target\nframes", 5.95, linespacing=1.05)
-        text(x+w/2, 123.2, "Boundary detail", 6.6, True, color=rust)
+        text(x+w/2, 123.2, "Boundary detail", 6.6, True, color="#ee0000")
 
         # A slice, not a new alignment. Keep the same bins and color scale.
         radius = int(ms / frame_ms)
@@ -126,7 +122,7 @@ def path_figure(data):
         ax = axes(x, zoom, w, zoom_h)
         heatmap(ax, patch, (-ms, ms, -tokens, tokens))
         ax.set_xticks([-ms, 0, ms], [f"−{ms}", "0", f"+{ms}"])
-        ax.tick_params(axis="x", labelsize=5.6, colors=INK, length=0, pad=1.9)
+        ax.tick_params(axis="x", labelsize=5.6, colors="black", length=0, pad=1.9)
         ax.get_xticklabels()[0].set_ha("left")
         ax.get_xticklabels()[-1].set_ha("right")
         # The path is monotonic in this window. Point to the reference
