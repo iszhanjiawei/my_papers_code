@@ -223,3 +223,37 @@ for the first three target frames (30~ms). JointDub switches
 from \emph{k} to the initial \emph{a} of \emph{and} where
 the dashed lines intersect. Appendix~\ref{sec:attention}
 reports paired results for all 213 clips.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/Mel-Spectrogram.pdf}
+  \caption{\textbf{Mel-spectrograms for one CelebV-Dub clip.}
+    Pink dashed boxes mark two low-energy intervals in the original
+    speech (GT). White dashed boxes show the lowest 30 Mel bands
+    from 1.50 to 2.10~s. Color shows power relative to each
+    recording's peak. Values below the model names give the mean
+    absolute error (MAE) in log-Mel power over the full clip.}
+  \label{fig:mel}
+\end{figure}
+
+\subsubsection*{Mel-Spectrogram Visualization}
+The pink boxes in Figure~\ref{fig:mel} mark two pauses in
+the original speech. We mark a frame as quiet when its energy
+is at least 30~dB below the peak for that recording.
+HPMDubbing, StyleDubber, and Speaker2Dubber have no quiet
+frames in either box. ProDubber has six, all at the edges
+of the second box. In AlignDiT, energy rises 60 and 90~ms before it
+does in GT. Both pauses start early in JointDub, but speech
+resumes just 20~ms early after the first and on time after
+the second.
+
+Between the pauses, the lower harmonics in GT fall and
+then rise (white boxes). JointDub follows this contour,
+while the bands in AlignDiT fade near 1.9~s. JointDub has
+the lowest log-Mel MAE on this clip (10.30~dB).
+
+Across all 213 clips, JointDub has the highest mean
+correlation with the GT energy contour (\mbox{$r=0.536$} vs.\
+$0.479$ for AlignDiT). AlignDiT has the lowest mean
+log-Mel MAE (12.69~dB vs.\ 13.07~dB for JointDub).
+Appendix~\ref{sec:mel} reports results for all six systems.
