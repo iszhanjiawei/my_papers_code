@@ -281,12 +281,19 @@ speaker similarity. We omit the latter for GT because the speakers differ.
 \end{table}
 
 \paragraph{Attention Visualization.}
-We examine attention at the first target frame
-following \citet{cong2026ultradub}. In Figure~\ref{fig:attention},
-JointDub switches from the final \emph{k} in \emph{back} to the
-initial \emph{a} in \emph{and}. AlignDiT attends to \emph{k} for three
-more frames (30~ms). Appendix~\ref{sec:attention} reports paired results
-for all 213 clips.
+To probe cross-modal interference, we examine whether target
+frames still attend to the reference transcript.
+Figure~\ref{fig:attention} shows how \mbox{AlignDiT} and
+\mbox{JointDub} implicitly align speech frames (horizontal axis)
+with text tokens (vertical axis). Ideally, attention shifts to the
+target script where the two dashed lines intersect. In the
+close-up, \mbox{AlignDiT}'s path crosses the frame boundary before
+the text boundary. The first three target frames (30~ms) still
+attend to the final \emph{k} of \emph{back}. \mbox{JointDub}
+switches from \emph{k} to the initial \emph{a} of \emph{and} at
+the intersection, suggesting less interference from the reference
+transcript in this clip. Appendix~\ref{sec:attention} reports
+paired results for all 213 clips.
 
 \paragraph{Mel-Spectrogram Visualization.}
 JointDub preserves both groups of harmonics in
