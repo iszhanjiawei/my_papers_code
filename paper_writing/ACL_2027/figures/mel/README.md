@@ -1,38 +1,53 @@
-# Mel-spectrogram comparison on CelebV-Dub
+# Mel-spectrograms on VoxDub-EN-80h
 
-The paper compares the original soundtrack (GT) and six dubs of the same
-video. The outputs come from the cross-speaker evaluation used in Table 1.
-GT is the original target audio. All systems use the same script, silent
-video and reference recording from another video.
+This two-column figure uses the same cross-speaker evaluation as Table 2.
+Each panel shows one target video, its original soundtrack (GT) and all
+six dubs. Within a panel the audio rows share the same time axis. Time
+labels refer to the start of the original clip.
 
-## Redraw the single-column figure
+## Examples
 
-From the unpacked analysis archive, run the following with NumPy and
-Matplotlib.
+| Panel | Manifest index | Target ID | Excerpt | Highlight |
+| --- | --- | --- | --- | --- |
+| (a) | 158 | test/ankijBUHM1A/S00037 | 5.00–8.00 s | 5.40–6.02 s, lowest 38 Mel bands |
+| (b) | 002 | test/BwhDdXFnUho/S00012 | 1.50–4.50 s | 2.70–3.15 s, all bands |
+
+We selected two examples after inspecting all 200 targets. We looked for
+clips where JointDub matched the timing and local structure of GT, with
+few transcription errors in HPMDubbing. The examples illustrate two
+specific features and do not establish a ranking for the test set.
+
+The white boxes show two groups of harmonics. The green box spans the
+quiet interval in GT. The marked range is identical for every method.
+Both excerpts have a duration of three seconds. Each strip shows the full
+video frame at the midpoint of each quarter of the displayed time span.
+Indices start at zero. Intervals include the start and exclude the end.
+
+## Redraw from the analysis archive
+
+Run this command from the unpacked archive with NumPy and Matplotlib.
 
 ~~~bash
 python plot.py source figure
 ~~~
 
-The outputs are a 77 mm PDF with embedded TrueType text, an editable SVG,
-a 600 dpi PNG and a CSV for the marked regions. The archive contains
-the seven plotted matrices, energy contours and five video stills in
-**source/example.npz**. It also includes results for each test clip in
-**source/clips.csv**, plus run identifiers, means, medians and counts in
-**source/summary.json**. The six entries in each summary vector follow the
-model order in the figure, excluding GT.
+The script writes a 160 mm PDF with embedded TrueType text, an editable
+SVG and a 600 dpi PNG. The archive includes **source/examples.npz** with
+the original full-length arrays for these two clips, sampled video frames
+and frame indices. **source/clips.csv** records file hashes, durations,
+padding and per-clip measurements. **source/summary.json** specifies the
+checkpoints by run directory, manifest hashes and system order.
 
-## Recompute from the original evaluation
+## Recompute from the recorded WAVs
 
-Run from the paper directory with access to the evaluation WAVs and
-the dataset paths recorded in the manifests. For a relocated filesystem,
-mount the media at the paths recorded there.
+Run from the ACL paper directory with access to the original evaluation
+files. Both manifests and the media paths they reference must be available.
 
 ~~~bash
 base="${ROOT_PREFIX:-}/zjw524"
-run="$base/projects/alignDiT_idea6/celebvdub_eval/results_v4/run_20261224_200336"
-manifest="$base/datasets/CelebV-Dub/test_sets/v4/setting2/inference.jsonl"
-work="$PWD/build/mel"
+run="$base/projects/alignDiT_idea6/voxdub_eval/results_v4"
+manifest="$base/datasets/voxdub_80h/test_sets/v4/setting2/inference.jsonl"
+work="$PWD/build/voxm"
 export TMPDIR="$work/tmp" XDG_CACHE_HOME="$work/cache" MPLCONFIGDIR="$work/cache/mpl"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 mkdir -p "$TMPDIR" "$MPLCONFIGDIR"
@@ -40,54 +55,29 @@ python -u figures/mel/evaluate.py "$run" "$manifest" "$work/source"
 python -u figures/mel/plot.py "$work/source" "$work/figure" --manifest "$manifest" --atlas
 ~~~
 
-The environment used Python 3.10.12, NumPy 2.2.6, SciPy 1.15.3,
-SoundFile 0.13.1, librosa 0.9.2, Matplotlib 3.10.9 and OpenCV 4.13.0.
-Use a standard Python interpreter with assertions enabled. The full
-run writes **maps.npz** to the source directory. It contains the arrays
-for all clips in manifest order, with zero-based indices. The plotter
-writes **example.npz** and **CelebV-Dub-Mel-atlas.pdf** to the figure
-directory. Atlas page 1 corresponds to index 000. Page 204 reproduces
-the seven spectrograms in the paper without annotations.
+Use Python with assertions enabled. The original environment used Python
+3.10.12, NumPy 2.2.6, SciPy 1.15.3, SoundFile 0.13.1, librosa 0.9.2,
+Matplotlib 3.10.9 and OpenCV 4.13.0. The optional atlas shows all 200
+full clips in manifest order. The paper excerpts come from pages 159 and 3.
 
-## Measurements and scope
+## Signal processing
 
-Each row uses 16 kHz mono PCM16. The evaluator checks 213 matched sets
-of seven WAVs against the full target IDs, reference IDs and SHA-256
-receipts. It excludes recorded right padding and truncates all seven
-signals to a common whole number of 10 ms bins, without moving the
-starting point. It does not stretch, realign or filter the recordings.
+The evaluator verifies all 1,400 mono PCM16 WAVs at 16 kHz against their
+recorded digests. It compares the inference inputs with the matching fields
+in the evaluation manifest, which supplies GT. It removes reported trailing
+zero padding, then keeps the common whole number of 10 ms bins across
+all seven recordings. There is no time shifting or warping.
 
-A periodic Hann window of 640 samples advances by 160 samples with
-reflection at both edges. Centers lie at 5, 15, 25 ms and so on.
-Use the squared magnitude of a 640-point FFT and 80 area-normalized
-Slaney Mel filters over 0–8 kHz. Each map uses decibels relative to
-its strongest time-frequency cell, with a floor of −80 dB. The same
-linear color scale applies to all seven rows. Frequency increases
-upward. The dB value under each model name is the mean absolute
-difference from GT over the entire grid.
+The spectrogram uses a 40 ms periodic Hann window with a 10 ms hop,
+reflection at both ends, a 640-point FFT and 80 Slaney Mel filters from
+0 to 8 kHz. Power is expressed in dB relative to each full recording's
+strongest time-frequency cell. All panels use the same inferno color scale
+from −65 to 0 dB. The display clips values below −65 dB. The arrays used
+for diagnostics retain values down to −80 dB.
 
-For the energy contour, sum linear Mel powers across bands before
-converting to dB relative to the peak frame in that recording. Apply
-the same −80 dB floor. Compute each model's Pearson correlation with
-the GT contour at zero lag. Average each statistic over the 213 clips
-with equal weight. These comparisons are descriptive. Differences in
-speaker timbre and background sound can affect spectral error.
-
-## Example and annotations
-
-The paper shows manifest index 203, target **test/-_zyvfId578/1_0_3**.
-After comparing the full set, we chose a short example with two clear
-pauses and a visible harmonic contour between them. It is the shortest
-of the 20 examples in which GT has at least two internal runs of at
-least 25 frames at or below −30 dB on the energy contour. Runs touching
-either end of the clip do not qualify. Five video frames are sampled
-at the midpoints of five equal time spans. They show the full frame.
-
-The pink outlines span both GT intervals, [0.71, 0.97) and [2.46, 2.81)
-seconds. For each row, **regions.csv** records the number of quiet
-frames in each interval and the boundaries of the longest overlapping
-quiet run, if present. White outlines mark a manually chosen range
-from 1.50 to 2.10 seconds over the lowest 30 bands, identical in all
-rows. All region boundaries are half-open. The local MAEs describe
-this example only. The summary statistics use the entire common
-duration of each clip, including speech and quiet intervals.
+The private comparison files include mean absolute log-Mel differences
+and zero-lag Pearson correlations of energy contours over the common
+duration. For the contour, sum linear Mel power over bands before taking
+dB relative to the peak frame. Each target receives equal weight. These
+diagnostics help inspect candidate examples. The paper describes only the
+visible features in the marked regions.

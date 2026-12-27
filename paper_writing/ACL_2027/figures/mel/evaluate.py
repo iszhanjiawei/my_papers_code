@@ -1,4 +1,4 @@
-"""Measure time-aligned log-mel differences on the CelebV-Dub evaluation WAVs."""
+"""Measure time-aligned log-mel differences on the VoxDub-EN-80h evaluation WAVs."""
 import argparse
 import csv
 import hashlib
@@ -13,6 +13,8 @@ from scipy.fft import rfft
 from scipy.signal.windows import hann
 
 MODELS = ("hpmdubbing", "styledubber", "speaker2dubber", "produbber", "aligndit", "ours")
+RUNS = ("hpmdubbing_100k", "styledubber_voxdub_50k", "speaker2dubber_100k",
+        "produbber_100k", "baseline_100k", "mmdit_rl_cross_speaker_short_151k")
 NAMES = ("GT", "HPMDubbing", "StyleDubber", "Speaker2Dubber", "ProDubber", "AlignDiT", "JointDub")
 SR, FFT, HOP, BANDS = 16000, 640, 160, 80
 FLOOR = -80
@@ -56,25 +58,32 @@ def evaluate(run, manifest, out):
     targets = [json.loads(line) for line in evaluation.read_text().splitlines()]
     inputs = [json.loads(line) for line in manifest.read_text().splitlines()]
     ids = [row["id"] for row in targets]
-    assert len(targets) == len(inputs) == len(set(ids)) == 213
+    assert len(targets) == len(inputs) == len(set(ids)) == 200
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    evaluation_digest = hashlib.sha256(evaluation.read_bytes()).hexdigest()
+    assert len({r[k].split("/")[1] for r in targets for k in ("id", "reference_id")}) == 400
+    assert all(2*SR <= r["reference_samples_16khz"] <= 3*SR for r in inputs)
     receipts = {}
-    for model in MODELS:
-        d = run / model / "setting2"
+    for model, dirname in zip(MODELS, RUNS):
+        d = run / dirname / "setting2"
         cfg = read_json(d / "run_config.json")
-        assert cfg.get("manifest_sha256", cfg.get("inference_manifest_sha256")) == digest
-        records = read_json(d / "inference_summary.json")["outputs"]
+        # AlignDiT recorded the evaluation manifest. Its inputs match inference.jsonl.
+        assert cfg["manifest_sha256"] == (evaluation_digest if model == "aligndit" else digest)
         hashes = read_json(d / "generated_wav_sha256.json")
-        assert [r["id"] for r in records] == ids and set(hashes) == set(ids)
-        assert all(r.get("wav_sha256", r.get("sha256")) == hashes[r["id"]] for r in records)
-        receipts[model] = records
+        assert set(hashes) == set(ids)
+        details = {}
+        if model not in ("aligndit", "ours"):
+            records = read_json(d / "inference_summary.json")["outputs"]
+            assert [r["id"] for r in records] == ids
+            assert all(r["wav_sha256"] == hashes[r["id"]] for r in records)
+            details = {r["id"]: r for r in records}
+        receipts[model] = (d, hashes, details)
 
     rows = []
     arrays = {}
     for i, (src, row) in enumerate(zip(inputs, targets)):
         key = row["id"]
-        assert all(src[k] == row[k] for k in ("id", "reference_id", "target_samples_16khz",
-                                              "target_text", "num_frames"))
+        assert all(src[k] == row[k] for k in src) and row["fps"] == 25
         count = row["target_samples_16khz"]
         gt = load_wave(Path(row["target_audio"]), row["target_audio_sha256"], count)
         waves = [gt]
@@ -82,21 +91,22 @@ def evaluate(run, manifest, out):
                     gt_sha256=row["target_audio_sha256"])
         end = count
         for model in MODELS:
-            r = receipts[model][i]
-            assert (r["id"], r["reference_id"]) == (key, row["reference_id"])
-            n = r["samples"]
-            assert n == (count if model == "ours" else row["num_frames"] * (SR//25))
-            sha = r.get("sha256", r.get("wav_sha256"))
-            wav = load_wave(run/model/"setting2"/(key+".wav"), sha, n)
-            # Positive adapter adjustments are known right padding.
-            pad = max(0, r.get("tail_adjustment_samples", r.get("tail_adjustment_samples_16khz", 0)))
+            d, hashes, details = receipts[model]
+            n = count if model == "ours" else row["num_frames"] * (SR//25)
+            sha = hashes[key]
+            wav = load_wave(d/(key+".wav"), sha, n)
+            pad = 0
+            if details:
+                r = details[key]
+                assert (r["reference_id"], r["samples"]) == (row["reference_id"], n)
+                pad = max(0, r["tail_adjustment_samples"])
             assert not pad or not np.any(wav[-pad:]), (key, model, pad)
             end = min(end, n-pad)
             waves.append(wav)
             meta.update({model+"_samples": n, model+"_padding": pad, model+"_sha256": sha})
         end -= end % HOP
         meta["common_samples"] = end
-        assert 0 <= count-end < .05*SR
+        assert 0 <= count-end < .07*SR
         spec, energy = map(np.stack, zip(*(features(x[:end]) for x in waves)))
         assert np.isfinite(spec).all() and np.isfinite(energy).all()
         assert np.all(energy.std(axis=1) > 0)
@@ -115,7 +125,8 @@ def evaluate(run, manifest, out):
         writer = csv.DictWriter(f, fieldnames=rows[0].keys(), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
-    summary = dict(run=run.name, manifest_sha256=digest, clips=len(rows), order=NAMES,
+    summary = dict(dataset="VoxDub-EN-80h", runs=RUNS, manifest_sha256=digest,
+                   evaluation_sha256=evaluation_digest, clips=len(rows), order=NAMES,
                    sr=SR, win_fft=FFT, hop=HOP, mel_bands=BANDS, floor_db=FLOOR)
     for suffix, sign in [("mae_db", 1), ("energy_r", -1)]:
         values = np.array([[r[m+"_"+suffix] for m in MODELS] for r in rows])

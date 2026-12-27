@@ -1,4 +1,4 @@
-"""Draw the one-column CelebV-Dub comparison and optional full test set atlas."""
+"""Compare two VoxDub-EN-80h excerpts across both ACL columns."""
 import argparse
 import csv
 import json
@@ -14,180 +14,152 @@ from matplotlib.patches import Rectangle
 
 mpl.rcParams.update({
     "font.family": "sans-serif", "font.sans-serif": ["DejaVu Sans"],
-    "font.size": 6.3, "pdf.fonttype": 42, "ps.fonttype": 42,
-    "svg.fonttype": "none", "svg.hashsalt": "JointDub-mel",
-    "text.color": "#172236", "figure.facecolor": "white",
+    "font.size": 8, "pdf.fonttype": 42, "ps.fonttype": 42,
+    "svg.fonttype": "none", "svg.hashsalt": "JointDub-VoxDub",
+    "text.color": "#182434", "figure.facecolor": "white",
 })
-WIDTH_MM = 77
-WIDTH = WIDTH_MM / 25.4 * 72   # One ACL column in PDF points
-PINK = "#ff6594"
-WHITE = "#ffffff"
-MUTED = "#465668"
-THRESHOLD = -30
-DETAIL = (150, 210, 30)   # Time bins [150, 210), lowest 30 Mel bands
-INDEX = 203
+WIDTH_MM = 160
+WIDTH = WIDTH_MM / 25.4 * 72
 STEM = "Mel-Spectrogram"
-
-
-def intervals(energy):
-    low = np.r_[False, energy <= THRESHOLD, False]
-    return np.flatnonzero(low[1:] != low[:-1]).reshape(-1, 2)
-
-
-def internal_pauses(energy):
-    return [(int(l), int(r)) for l, r in intervals(energy)
-            if 0 < l and r < len(energy) and r-l >= 25]
+SCALE = dict(cmap="inferno", vmin=-65, vmax=0, aspect="auto", interpolation="none")
+# Zero-based manifest index, full ID, first 10 ms bin, last bin (exclusive).
+EXCERPTS = ((158, "test/ankijBUHM1A/S00037", 500, 800),
+            (2, "test/BwhDdXFnUho/S00012", 150, 450))
+HARMONICS = (540, 602, 38)  # Time bins [start, stop), number of low bands
+PAUSE = (270, 315)
+GREEN = "#67f475"
+MUTED = "#45556a"
 
 
 def extract(source, manifest, records, out):
     import cv2
     inputs = [json.loads(line) for line in manifest.read_text().splitlines()]
     assert [r["id"] for r in inputs] == [r["id"] for r in records]
+    result = {}
     with np.load(source / "maps.npz") as maps:
-        eligible = []
-        for i, row in enumerate(records):
-            gt = maps[f"energy_{i:03}"][0]
-            if len(internal_pauses(gt)) >= 2:
-                eligible.append((len(gt), i))
-        print("Clips with at least two internal low-energy intervals", len(eligible))
-        assert min(eligible)[1] == INDEX
-        spec = maps[f"mel_{INDEX:03}"]
-        energy = maps[f"energy_{INDEX:03}"]
-    item = inputs[INDEX]
-    cap = cv2.VideoCapture(item["video"])
-    assert cap.get(cv2.CAP_PROP_FPS) == item["fps"] == 25
-    # Sample the middle of each fifth of the common time span.
-    indices = np.floor((np.arange(5)+0.5) / 5 * spec.shape[-1] / 100 * item["fps"]).astype(int)
-    images = []
-    for index in indices:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, int(index))
-        ok, frame = cap.read()
-        assert ok and cap.get(cv2.CAP_PROP_POS_FRAMES) == index+1
-        h, w = frame.shape[:2]
-        small = cv2.resize(frame, (300, round(300*h/w)), interpolation=cv2.INTER_AREA)
-        images.append(cv2.cvtColor(small, cv2.COLOR_BGR2RGB))
-    cap.release()
-    np.savez_compressed(out / "example.npz", mel=spec, energy=energy, images=images,
-                        frames=indices, key=item["id"])
+        for i, key, start, stop in EXCERPTS:
+            row = inputs[i]
+            assert row["id"] == key
+            cap = cv2.VideoCapture(row["video"])
+            assert cap.get(cv2.CAP_PROP_FPS) == row["fps"] == 25
+            # The midpoint of each quarter of the displayed time range.
+            times = start + (np.arange(4)+0.5)/4 * (stop-start)
+            indices = np.floor(times * row["fps"] / 100).astype(int)
+            frames = []
+            for index in indices:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, int(index))
+                ok, frame = cap.read()
+                assert ok and cap.get(cv2.CAP_PROP_POS_FRAMES) == index+1
+                h, w = frame.shape[:2]
+                assert h*16 == w*9
+                image = cv2.resize(frame, (384, 216), interpolation=cv2.INTER_AREA)
+                frames.append(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
+            cap.release()
+            for feature in ("mel", "energy"):
+                name = f"{feature}_{i:03}"
+                result[name] = maps[name]
+            result[f"images_{i:03}"] = frames
+            result[f"indices_{i:03}"] = indices
+            result[f"id_{i:03}"] = key
+    np.savez_compressed(out / "examples.npz", **result)
 
 
-def diagnostics(spec, energy, names, out):
-    windows = internal_pauses(energy[0])
-    assert windows == [(71, 97), (246, 281)]
-    a, b, k = DETAIL
-    with (out / "regions.csv").open("w", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(["system", "start_s", "end_s", "bands_1based", "mae_db",
-                         "low_frames", "longest_overlapping_run_start_s", "run_end_s"])
-        for name, x, y in zip(names, spec, energy):
-            for l, r in windows:
-                mae = np.abs(x[:, l:r]-spec[0, :, l:r]).mean(dtype=np.float64)
-                runs = [(min(r, end)-max(l, start), start, end) for start, end in intervals(y)
-                        if start < r and end > l]
-                span = [f"{v/100:.2f}" for v in max(runs)[1:]] if runs else ["", ""]
-                writer.writerow([name, l/100, r/100, "1-80", f"{mae:.5f}",
-                                 (y[l:r] <= THRESHOLD).sum(), *span])
-            detail = np.abs(x[:k, a:b]-spec[0, :k, a:b]).mean(dtype=np.float64)
-            writer.writerow([name, a/100, b/100, f"1-{k}", f"{detail:.5f}", "", "", ""])
-    return windows
+def panel(fig, x, y, w, h):
+    """Place an axis with its bottom left corner measured in PDF points."""
+    width, height = fig.get_size_inches()*72
+    ax = fig.add_axes((x/width, y/height, w/width, h/height))
+    ax.set_axis_off()
+    return ax
 
 
-def draw(spec, energy, names, *, images=None, windows=(), heading=""):
-    paper = images is not None
-    t = spec.shape[-1] / 100
-    assert spec.shape == (7, 80, energy.shape[-1])
-    # Coordinates below are in PDF points with the origin at bottom left.
-    width, left, height, gap = (WIDTH, 61, 38, 2.5) if paper else (468, 96, 70, 4)
-    size = mpl.rcParams["font.size"] if paper else 10
-    right = width - (1 if paper else 14)
-    w = right - left
-    bottom = 33 if paper else 53
+def label(fig, x, y, text, size=8, align="right", bold=False, color="#182434"):
+    w, h = fig.get_size_inches()*72
+    fig.text(x/w, y/h, text, ha=align, va="center", color=color,
+             fontsize=size, fontweight="bold" if bold else "normal")
+
+
+def outline(fig, x, y, w, h, color, lw, pattern):
+    width, height = fig.get_size_inches()*72
+    rect = Rectangle((x/width, y/height), w/width, h/height,
+                     transform=fig.transFigure, fill=False, edgecolor=color,
+                     linewidth=lw, linestyle=(0, pattern), zorder=10)
+    rect.set_path_effects([effects.Stroke(linewidth=lw+0.5, foreground="#14121e",
+                                          alpha=0.75), effects.Normal()])
+    fig.add_artist(rect)
+
+
+def row_labels(fig, names, anchor, top, height, gap, size):
+    for j, name in enumerate(names):
+        label(fig, anchor, top-height/2-j*(height+gap),
+              name + (" (ours)" if j == 6 else ""), size=size, bold=j in (0, 6))
+
+
+def draw(data, names):
+    left, gutter, right = 76, 10, 2
+    w = (WIDTH-left-gutter-right)/2
+    fw = (w-3)/4
+    fh = fw*9/16
+    height, gap, bottom = 33.4, 2.3, 15
     top = bottom + 7*height + 6*gap
-    frame_w = (w-4)/5
-    head_h = frame_w*images.shape[1]/images.shape[2] if paper else 42
-    h = top + head_h + (5 if paper else 13)
-    fig = plt.figure(figsize=(width/72, h/72))
-
-    def label(x, y, value, weight="normal", color="#172236", scale=1, align="right"):
-        fig.text(x/width, y/h, value, ha=align, va="center", color=color,
-                 fontsize=size*scale, fontweight=weight)
-
-    def panel(x, y, dx, dy):
-        ax = fig.add_axes((x/width, y/h, dx/width, dy/h))
-        ax.set_axis_off()
-        return ax
-
-    def box(x, y, dx, dy, color, lw, pattern):
-        rect = Rectangle((x/width, y/h), dx/width, dy/h, transform=fig.transFigure,
-                         fill=False, edgecolor=color, linewidth=lw,
-                         linestyle=(0, pattern), joinstyle="miter", zorder=10)
-        rect.set_path_effects([effects.Stroke(linewidth=lw+0.55, foreground="#1a132f",
-                                              alpha=0.7), effects.Normal()])
-        fig.add_artist(rect)
-
-    anchor = left - (3.5 if paper else 6)
-    if paper:
-        label(anchor, top+4+head_h/2, "Video", "bold")
-        for j, frame in enumerate(images):
-            ax = panel(left+j*(frame_w+1), top+4, frame_w, head_h)
-            ax.imshow(frame, aspect="auto", interpolation="none")
-    else:
-        label(12, top+36, heading, "bold", scale=1.16, align="left")
-        label(right, top+36, f"{t:.2f} s", color=MUTED)
-        label(12, top+16, "Log-Mel MAE (dB) and energy correlation (r) with GT over the entire clip",
-              color=MUTED, scale=0.95, align="left")
-    for j, (x, name) in enumerate(zip(spec, names)):
-        y = top-height-j*(height+gap)
-        ax = panel(left, y, w, height)
-        ax.imshow(x, origin="lower", aspect="auto", interpolation="none",
-                  cmap="viridis", vmin=-80, vmax=0)
-        bold = "bold" if j in (0, 6) else "normal"
-        label(anchor, y+height/2+(0.7*size if j else 0),
-              name + (" (ours)" if j == 6 else ""), bold)
-        if j:
-            mae = np.abs(x-spec[0]).mean(dtype=np.float64)
-            label(anchor, y+height/2-0.7*size, f"{mae:.2f} dB", color=MUTED, scale=0.96)
-        if paper:
-            a, b, k = DETAIL
-            box(left+a*w/spec.shape[-1], y, (b-a)*w/spec.shape[-1],
-                k*height/80, WHITE, 0.8, (2.6, 1.8))
-        elif j:
-            corr = np.corrcoef(energy[0], energy[j])[0, 1]
-            label(anchor, y+height/2-2*size, f"r = {corr:.3f}", color=MUTED, scale=0.95)
-    for l, r in windows:
-        box(left+w*l/spec.shape[-1], bottom-0.6, w*(r-l)/spec.shape[-1],
-            top-bottom+1.2, PINK, 1.15, (3.2, 1.6))
-    tick_y = bottom - size*1.15
-    label(anchor-2, tick_y, "Time (s)", color=MUTED)
-    step = next(v for v in [0.1, 0.2, 0.5, 1, 2, 2.5, 5] if t/v < 8)
-    for tick in np.arange(0, t+1e-6, step):
-        x = left+w*tick/t
-        label(x, tick_y, f"{tick:g}", color=MUTED, align="center")
-        fig.add_artist(mpl.lines.Line2D([x/width]*2, [(bottom-2)/h, bottom/h],
-                       color=MUTED, linewidth=0.5, transform=fig.transFigure))
-    bar_y = size*1.85
-    bar_h = size*0.75
-    label(anchor, bar_y+bar_h/2, "Power (dB)", color=MUTED)
-    panel(left, bar_y, w, bar_h).imshow(np.linspace(-80, 0, 256)[None, :],
-            cmap="viridis", vmin=-80, vmax=0, aspect="auto", interpolation="none")
-    for value in range(-80, 1, 20):
-        label(left+w*(value+80)/80, size*0.75, str(value).replace("-", "−"),
-              color=MUTED, align="right" if value == 0 else "center")
+    total = top + 4 + fh + 17
+    fig = plt.figure(figsize=(WIDTH/72, total/72))
+    row_labels(fig, names, left-5, top, height, gap, 8)
+    label(fig, left-5, top+4+fh/2, "Video", bold=True)
+    label(fig, left-5, 5.5, "Time (s)", size=7.5, color=MUTED)
+    titles = ("(a)  Harmonic structure", "(b)  Pause timing")
+    for col, (i, key, start, stop) in enumerate(EXCERPTS):
+        assert str(data[f"id_{i:03}"]) == key
+        x = left + col*(w+gutter)
+        dx = w/(stop-start)
+        label(fig, x+w/2, total-7, titles[col], size=9.4, align="center", bold=True)
+        for j, image in enumerate(data[f"images_{i:03}"]):
+            ax = panel(fig, x+j*(fw+1), top+4, fw, fh)
+            ax.imshow(image, aspect="auto", interpolation="none")
+        spec = data[f"mel_{i:03}"][:, :, start:stop]
+        assert spec.shape == (7, 80, 300)
+        for j, m in enumerate(spec):
+            y = top-height-j*(height+gap)
+            panel(fig, x, y, w, height).imshow(m, origin="lower", **SCALE)
+            if col == 0:
+                l, r, bands = HARMONICS
+                outline(fig, x+(l-start)*dx, y, (r-l)*dx, height*bands/80,
+                        "white", 0.95, (3.2, 1.8))
+        if col == 1:
+            l, r = PAUSE
+            outline(fig, x+(l-start)*dx, bottom-0.6, (r-l)*dx, top-bottom+1.2,
+                    GREEN, 1.25, (4.0, 2.0))
+        for tick in range(start, stop+1, 50):
+            pos = x+(tick-start)*dx
+            side = "left" if tick == start else "right" if tick == stop else "center"
+            label(fig, pos, 5.5, f"{tick/100:.1f}", size=7.3, align=side, color=MUTED)
+            fig.add_artist(mpl.lines.Line2D([pos/WIDTH]*2, [(bottom-2)/total, bottom/total],
+                           color=MUTED, linewidth=0.55, transform=fig.transFigure))
     return fig
 
 
 def atlas(source, out, records, names):
-    with np.load(source / "maps.npz") as maps, PdfPages(out / "CelebV-Dub-Mel-atlas.pdf",
-            metadata={"Title": "CelebV-Dub | GT and six dubbing systems", "CreationDate": None}) as pdf:
+    """Uncropped, unmarked comparisons in manifest order, one target per page."""
+    metadata = {"Title": "VoxDub-EN-80h | GT and six dubbing systems", "CreationDate": None}
+    with np.load(source / "maps.npz") as maps, PdfPages(
+            out / "VoxDub-EN-80h-Mel-atlas.pdf", metadata=metadata) as pdf:
         for i, row in enumerate(records):
             assert i == int(row["index"])
             spec = maps[f"mel_{i:03}"]
-            assert spec.shape[-1]*160 == int(row["common_samples"])
-            fig = draw(spec, maps[f"energy_{i:03}"], names,
-                       heading=f"CelebV-Dub   /   {i:03}     {row['id']}")
+            n = spec.shape[-1]
+            assert n*160 == int(row["common_samples"])
+            fig = plt.figure(figsize=(7.5, 7.5))
+            label(fig, 8, 520, f"VoxDub-EN-80h    /    {i:03}     {row['id']}",
+                  size=12, align="left", bold=True)
+            label(fig, 524, 520, f"{n/100:.2f} s", size=10, color=MUTED)
+            row_labels(fig, names, 90, 500, 64, 4, 9.6)
+            for j, m in enumerate(spec):
+                panel(fig, 96, 436-68*j, 426, 64).imshow(m, origin="lower", **SCALE)
+            label(fig, 90, 15, "Time (s)", size=9, color=MUTED)
+            for t in range(0, n+1, 100):
+                label(fig, 96+426*t/n, 15, str(t//100), size=9, align="center", color=MUTED)
             pdf.savefig(fig)
             plt.close(fig)
-            if (i+1) % 25 == 0 or i == len(records)-1:
+            if (i+1) % 25 == 0:
                 print("Atlas pages written", i+1)
 
 
@@ -195,21 +167,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--manifest", type=Path, help="Extract the example from maps and video")
-    parser.add_argument("--atlas", action="store_true", help="Also render every clip from maps.npz")
+    parser.add_argument("--manifest", type=Path, help="Extract the examples from maps and video")
+    parser.add_argument("--atlas", action="store_true", help="Also render all 200 full clips")
     args = parser.parse_args()
     source, out = args.source, args.out
     out.mkdir(parents=True, exist_ok=True)
     names = json.loads((source / "summary.json").read_text())["order"]
     with (source / "clips.csv").open() as f:
         records = list(csv.DictReader(f))
+    assert len(records) == 200 and len(names) == 7
     if args.manifest:
         extract(source, args.manifest, records, out)
-    with np.load((out if args.manifest else source) / "example.npz") as data:
-        assert str(data["key"]) == records[INDEX]["id"]
-        spec, energy = data["mel"], data["energy"]
-        windows = diagnostics(spec, energy, names, out)
-        fig = draw(spec, energy, names, images=data["images"], windows=windows)
+    with np.load((out if args.manifest else source) / "examples.npz") as data:
+        fig = draw(data, names)
         fig.savefig(out / (STEM+".pdf"), metadata={"CreationDate": None}, dpi=600)
         fig.savefig(out / (STEM+".svg"), metadata={"Date": None}, dpi=600)
         fig.savefig(out / (STEM+".png"), dpi=600)
