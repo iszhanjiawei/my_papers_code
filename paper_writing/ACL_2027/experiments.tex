@@ -127,14 +127,12 @@ speech jointly and 2 for video.
   \centering
   \includegraphics[width=\textwidth]{figures/Attention.pdf}
   \caption{\textbf{Frame-to-text attention on CelebV-Dub.}
-    (a, b) Full maps for one clip (top) and the first 40 characters
-    within 200~ms on either side of target onset (bottom). Dashed lines
-    separate reference and target frames (vertical) and characters
-    (horizontal). White dots mark the highest-weight character for each
-    frame in the close-ups. All maps share a square-root color scale.
-    (c) Mean share of text attention assigned to the opposite segment
-    over 213 clips. We measure each direction separately, first with
-    all transcript characters and then with word spaces excluded.}
+    AlignDiT (a) and JointDub (b) receive the same clip.
+    Dashed lines mark the transition from reference to target in
+    time (vertical) and text (horizontal). The lower panels enlarge
+    the boundary between \emph{have} and \emph{mark}. Each circle
+    marks the frame with the highest attention weight for one
+    letter of \emph{mark}. All four maps share a square-root color scale.}
   \label{fig:attention}
 \end{figure*}
 
@@ -219,26 +217,17 @@ JointDub's illustrative MOS-N and MOS-S scores
 CelebV-Dub and 4.12 and 4.07 on VoxDub-EN-80h.
 
 \subsubsection*{Attention Visualization}
-Both AlignDiT and JointDub learn alignment implicitly. Following
-\citet{cong2026ultradub}, we examine which characters receive
-attention as the reference recording ends and the dub begins.
-Both maps show a diagonal band near the intersection of the
-dashed lines in Figure~\ref{fig:attention}(a,b). AlignDiT also
-shows a bright horizontal band at character~10, the space before
-\emph{wonderful} in the reference. This space receives the highest
-weight in all 40 frames of the close-up. JointDub's peak shifts
-from the end of \emph{dungeons} to the opening words of the target
-script, \emph{he forgot}.
+Both AlignDiT and JointDub learn alignment implicitly.
+Following \citet{cong2026ultradub}, we examine where the attention
+path crosses the boundary between the reference and the target.
+In Figure~\ref{fig:attention}, the reference ends with \emph{have}
+and the target script begins with \emph{mark}. In AlignDiT, attention
+to \emph{m}, \emph{a}, and \emph{r} peaks 295, 235, and 155~ms
+before the first target frame, respectively. Only \emph{k} peaks
+in the target segment. In JointDub, all four letters peak in order
+after the boundary, from 62.5 to 212.5~ms.
 
-Across the 213 clips, frames in the first 200~ms of the dub assign
-55.34\% of their text attention to the reference in AlignDiT and
-33.73\% in JointDub (Figure~\ref{fig:attention}(c)). JointDub assigns
-a smaller share in 182 clips. Most of this difference comes from
-word spaces. Once we exclude them, the two shares are 35.39\%
-and 33.70\%, respectively.
-
-The pattern reverses for frames in the last 200~ms of the reference.
-They assign 39.35\% of their text attention to the target script in
-AlignDiT and 49.17\% in JointDub. The maps alone cannot establish
-whether the reduced attention to spaces at target onset translates
-into less cross-modal interference in the generated speech (Appendix~\ref{sec:attention}).
+Across the 213 CelebV-Dub clips, the first target character peaks
+in the reference segment in 33 clips for AlignDiT and 28 for
+JointDub. Appendix~\ref{sec:attention} examines both directions
+of cross-boundary attention and the role of word spaces.

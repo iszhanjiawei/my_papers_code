@@ -157,13 +157,18 @@ def main():
         summary[key] = estimate(pairs(key), videos)
     for key in ("text_mass", "separator_mass", "text_mass_before", "text_mass_after", "internal_space_mass"):
         summary[key] = pairs(key).mean(0).tolist()
-    # Distance to the four marginal medians, in units of the interquartile range.
-    features = np.column_stack([pairs(k + "_200") for k in DIRECTIONS])
-    q1, med, q3 = np.quantile(features, [.25, .50, .75], axis=0)
-    distance = np.linalg.norm((features - med)/(q3 - q1), axis=1)
-    example = int(np.argmin(distance))
-    summary.update(example=example, example_id=rows[example]["id"], median=med.tolist(),
-                   example_values=features[example].tolist())
+    # Keep the illustrated transcript boundary fixed across reruns.
+    example = 82
+    reference, target = (inputs[example][key] for key in ("reference_text", "target_text"))
+    assert reference.endswith("have") and target.startswith("mark ")
+    summary.update(example=example, example_id=rows[example]["id"])
+    early = pairs("first_target_in_ref").astype(bool)
+    summary["first_target_pairs"] = {
+        "neither": int((~early).all(1).sum()),
+        "aligndit_only": int((early[:, 0] & ~early[:, 1]).sum()),
+        "jointdub_only": int((~early[:, 0] & early[:, 1]).sum()),
+        "both": int(early.all(1).sum()),
+    }
 
     def export_maps(index, name):
         maps = dict(reference_chars=rows[index]["ours_reference_chars"], index=index)
@@ -174,6 +179,16 @@ def main():
                 maps[method], _ = conditional(z["pooled"], int(z["ref_chars"]))
                 maps[method + "_prefix"] = z["prefix"]
                 maps[method + "_hz"] = z["hz"]
+        if index == example:
+            r = maps["reference_chars"]
+            maps["boundary_text"] = text[r-4:r+4]
+            summary["letter_peaks_ms"] = {}
+            for method in MODELS:
+                # Search the entire utterance for each of the four target letters.
+                peak = maps[method][:, r:r+4].argmax(0)
+                offset = peak + .5 - int(maps[method + "_prefix"])
+                times = offset * 1000 / int(maps[method + "_hz"])
+                summary["letter_peaks_ms"][method] = times.tolist()
         np.savez(args.out / name, **maps)
 
     export_maps(example, "example.npz")

@@ -16,10 +16,13 @@ python plot.py source figure
 
 This writes PDF, editable SVG and 600 dpi PNG files for both figures. The
 paper uses the two PDFs at the ACL text width of 160 mm. Heatmaps use
-native frame times, nearest-neighbor rendering and a common square-root
-color scale from 0 to 55 percent. The close-ups show characters 1–40 and
-the 200 ms on each side of the transition with the same color mapping.
-Dots mark the maximum across **all** characters for each displayed frame.
+native frame times, nearest-neighbor rendering and a shared square-root
+scale across the models in each figure. The main panels span 0–25 percent,
+and the appendix panels span 0–55 percent. The close-ups cover the last
+word of the reference and the first word of the script within 500 ms of
+either side of the transition. Each ring marks the highest attention
+weight for that letter over the full clip, located at the frame center.
+The two systems have different frame rates, so the horizontal axis shows time.
 
 ## Recompute from the original evaluation
 
@@ -69,11 +72,15 @@ Run Python with assertions enabled.
   (JointDub minus AlignDiT). Optional 95% percentile intervals resample
   the 33 target videos as clusters, keeping pairs together, 10,000 times
   with seed 20261227. These intervals omit uncertainty across training
-  seeds and shared references. The figures report descriptive means.
+  seeds and shared references. The aggregate percentages are descriptive means.
 - `reference_share.npy` holds the reference share for 213 clips × 2 models
   × 8 consecutive 50 ms bins from −200 ms to +200 ms, in the same order.
-- `example.npz` contains both maps for the clip nearest the four marginal
-  medians, scaled by their interquartile ranges. `p10.npz`, `p50.npz` and
+- `example.npz` contains the two maps for the transition from *have* to
+  *mark* at manifest index 82 (zero-based). We use this clip to illustrate
+  target letters peaking before the frame boundary in AlignDiT. The paired
+  counts over all clips and signed offsets for the four letters are in
+  `summary.json` under `first_target_pairs` and `letter_peaks_ms`.
+- `p10.npz`, `p50.npz` and
   `p90.npz` contain the nearest observed ranks of the paired difference
   in `target_to_ref_200`. Each array is frames × characters. Prefix length
   and frame rate locate time zero, and `reference_chars` locates the text

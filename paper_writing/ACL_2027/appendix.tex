@@ -181,8 +181,9 @@ as many source videos as the VoxDub-EN-80h test set at a similar score.
     assigned to the reference in the first 200~ms of the target.
     We rank all 213 clips by the difference in percentage points
     (JointDub minus AlignDiT) and show the nearest observations to
-    the 10th, 50th, and 90th percentiles. The dashed lines and
-    color scale follow Figure~\ref{fig:attention}.}
+    the 10th, 50th, and 90th percentiles. Dashed lines follow
+    Figure~\ref{fig:attention}. The six maps share a square-root
+    color scale spanning 0--55\%.}
   \label{fig:attention_examples}
 \end{figure*}
 
@@ -207,26 +208,34 @@ characters receive 82.41\% of the attention in AlignDiT and
 20.43\% in JointDub, averaged over frames and then clips.
 
 \paragraph{Boundary measurements.}
-Time zero is the first target frame in each model. For the first
-200~ms of the target, we sum each frame's normalized weights over
-all reference characters. We then average over frames (20 at
-100~Hz for AlignDiT and 8 at 40~Hz for JointDub), giving each
-clip equal weight. We reverse the roles of the two transcripts
-for the last 200~ms of the reference. To select the example in
-Figure~\ref{fig:attention}, we compute both shares for each model.
-We choose the clip closest to the four medians in Euclidean
-distance after scaling each coordinate by its interquartile range.
+Time zero marks the start of the first target frame. We measure
+peak times at frame centers. For each letter of \emph{mark} in
+Figure~\ref{fig:attention}, we locate the maximum over the entire
+clip before zooming in. The first target character peaks during
+the reference in 17 clips for AlignDiT alone, 12 for JointDub
+alone, and 16 for both. In the other 168 clips, it peaks in the
+target segment for both models.
+
+\paragraph{Attention in each direction.}
+For the first 200~ms of the target, we sum each frame's normalized
+weights over all reference characters. We average over frames
+(20 at 100~Hz for AlignDiT and 8 at 40~Hz for JointDub), then
+over clips with equal weight. The mean share is 55.34\% for
+AlignDiT and 33.73\% for JointDub. In the reverse direction,
+the last 200~ms of reference frames assign 39.35\% of their text
+attention to the target script in AlignDiT and 49.17\% in JointDub.
 
 \paragraph{Word spaces.}
-At target onset, spaces within the reference transcript alone
-receive 50.16\% of text attention in AlignDiT and 3.73\% in JointDub.
-For the \emph{No spaces} rows in Figure~\ref{fig:attention}(c), we
-remove spaces from both transcripts and renormalize each frame
-without rerunning the models. JointDub then assigns less attention
-to the reference in 108 of 213 clips. With all characters retained,
-the direction of the difference at target onset holds for a
-100~ms window (55.99\% vs.\ 35.84\%) and when we average all
-18 AlignDiT blocks over the original 200~ms (59.46\% vs.\ 33.73\%).
+At target onset, spaces in the reference transcript alone receive
+50.16\% of text attention in AlignDiT and 3.73\% in JointDub.
+Removing spaces from both transcripts and renormalizing each
+frame narrows the gap in the reference share to 35.39\% versus
+33.70\%. JointDub then assigns a smaller share in 108 of 213
+clips. The reverse shares are 34.58\% and 47.70\%, respectively.
+With all characters retained, the difference at target onset
+persists for a 100~ms window (55.99\% vs.\ 35.84\%) and when
+we include all 18 AlignDiT blocks over the original 200~ms
+(59.46\% vs.\ 33.73\%).
 
 \paragraph{Reference length.}
 Figure~\ref{fig:attention_examples} illustrates how the difference
@@ -245,11 +254,9 @@ of these 184 clips. One-word references are also shorter
 the effects of spacing and duration.
 
 \paragraph{Character peaks.}
-We also locate the frame with the highest weight for each
-non-space target character in the full maps. The first such
-character peaks during the reference in 33 clips for AlignDiT and
-28 for JointDub. Across all non-space target characters, the mean
-per-clip fraction peaking during the reference is 0.80\% for
-AlignDiT and 0.92\% for JointDub. A lower share of attention to
-the reference at target onset need not imply fewer misplaced
-character peaks or explain the difference in WER.
+For each clip, we calculate the fraction of non-space target
+characters whose attention peaks during the reference.
+The mean fraction is 0.80\% for AlignDiT and 0.92\% for JointDub.
+The difference at the first character does not extend to the
+script as a whole. Attention alone cannot establish whether
+cross-modal interference causes a word error.
