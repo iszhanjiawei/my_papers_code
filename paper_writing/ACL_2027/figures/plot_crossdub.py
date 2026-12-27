@@ -41,14 +41,15 @@ EXAMPLES = {
 }
 INK, GRAY, GRID = "#162F44", "#465F6F", "#DDE6EB"
 TEAL, BLUE, ORANGE = "#007E76", "#2C589A", "#B34E0E"
-WIDTH_MM = 160
-WIDTH, HEIGHT = WIDTH_MM * 72 / 25.4, 186
+# One ACL column: (210 mm page - 2 × 25 mm margins - 6 mm gutter) / 2.
+WIDTH_MM = 77
+WIDTH, HEIGHT = WIDTH_MM * 72 / 25.4, 128
 mpl.rcParams.update({
     "font.family": "sans-serif", "font.sans-serif": ["DejaVu Sans"],
-    "font.size": 7, "text.color": INK, "axes.labelcolor": INK,
+    "font.size": 6, "text.color": INK, "axes.labelcolor": INK,
     "xtick.color": GRAY, "ytick.color": GRAY, "axes.edgecolor": GRAY,
     "xtick.major.size": 2, "ytick.major.size": 2,
-    "xtick.major.pad": 2, "ytick.major.pad": 2,
+    "xtick.major.pad": 1.5, "ytick.major.pad": 1.5,
     "xtick.major.width": .5, "ytick.major.width": .5,
     "axes.spines.right": False, "axes.spines.top": False, "axes.linewidth": .55,
     "legend.frameon": False, "svg.fonttype": "none", "pdf.fonttype": 42,
@@ -138,91 +139,93 @@ def draw(values, examples):
     def box(x, y, w, h):
         return fig.add_axes((x / WIDTH, 1 - (y + h) / HEIGHT, w / WIDTH, h / HEIGHT))
 
-    def title(x, y, text):
-        fig.text(x / WIDTH, 1 - y / HEIGHT, text, fontsize=8.5, weight="bold", va="top")
+    def label(x, y, text, *, size=7, weight="bold", align="left", color=INK):
+        fig.text(x / WIDTH, 1 - y / HEIGHT, text, fontsize=size, weight=weight,
+                 va="center", ha=align, color=color)
 
     def column(key):
         return np.array([d[key] for d in values])
 
-    # Align the example, prevalence and shot scale of each format on one row.
-    counts = Counter(column("format"))
+    # A shared row links each example frame to its prevalence and framing.
+    names = column("format")
+    counts = Counter(names)
     formats = sorted(EXAMPLES, key=lambda k: -counts[k])
-    top, bottom = 15, HEIGHT - 21
-    pitch = (bottom - top) / len(formats)
-    title(0, 1.8, "(a) Program formats")
-    title(211, 1.8, "(b) Face height")
-    share = box(90, top, 108, bottom - top)
-    ax = box(211, top, 101, bottom - top)
-    for panel in (share, ax):
-        panel.set_ylim(len(formats) - .5, -.5)
-        panel.set_yticks([])
-        panel.spines["left"].set_visible(False)
-        panel.set_axisbelow(True)
-        panel.grid(axis="x", color=GRID, lw=.5)
+    top, pitch = 12, 11.4
+    height = pitch * len(formats)
+    label(1, 5, "(a) Format")
+    label(89, 5, "Share", align="right")
+    label(94, 5, "(b) Framing")
+    # The background bars start at zero. Direct labels preserve small shares.
+    share = box(67, top, 23, height)
+    share.set_xlim(0, 35)
+    share.set_ylim(len(formats) - .5, -.5)
+    share.set_axis_off()
+    ax = box(96, top, 44, height)
+    ax.set_ylim(len(formats) - .5, -.5)
+    ax.set_yticks([])
+    ax.set_xlim(0, 85)
+    ax.set_xticks([0, 40, 80], ["0%", "40%", "80%"])
+    ax.spines["left"].set_visible(False)
+    ax.set_axisbelow(True)
+    ax.grid(axis="x", color=GRID, lw=.5)
+    faces = column("face_pct")
+    assert 0 < faces.min() and faces.max() < ax.get_xlim()[1]
 
-    share.set_xlim(0, 45)
-    share.set_xticks([0, 10, 20, 30, 40])
-    share.set_xlabel("Share of targets (%)", labelpad=1.6)
-    ax.set_xlim(0, 88)
-    ax.set_xticks([0, 20, 40, 60, 80])
-    ax.set_xlabel("Frame height (%)", labelpad=1.6)
     for i, name in enumerate(formats):
-        # The unmodified midpoint is an illustration, independent of the bar width.
         y = top + pitch * (i + .5)
-        h = pitch - 1.5
-        frame = box(0, y - h / 2, h * 16 / 9, h)
+        h = pitch - 1.4
+        frame = box(1, y - h / 2, h * 16 / 9, h)
         frame.imshow(midpoint(examples[name]), interpolation="lanczos")
         frame.set_axis_off()
-        fig.text(31.5 / WIDTH, 1 - y / HEIGHT, name, fontsize=7.4, va="center")
+        label(21, y, name, size=6.1, weight="normal")
         pct = 100 * counts[name] / len(values)
-        share.barh(i, pct, height=.50, color=BLUE, linewidth=0)
-        share.annotate(f"{pct:.1f}%", (pct, i), xytext=(3, 0), textcoords="offset points",
-                       ha="left", va="center", color=INK, fontsize=7.1, weight="bold",
-                       bbox=dict(facecolor="white", edgecolor="none", pad=.25))
+        share.barh(i, pct, height=.74, color="#D6E6F6", linewidth=0)
+        label(89, y, f"{pct:.1f}%", size=6.1, align="right", color=BLUE)
 
-        data = column("face_pct")[column("format") == name]
+        data = faces[names == name]
         lo, med, hi = np.percentile(data, [25, 50, 75])
         print(name, len(data), np.round([lo, med, hi], 2))
         if len(data) > 1:
-            # Deterministic vertical jitter separates coincident marks within a row.
-            jitter = ((np.arange(len(data)) * .618033989) % 1 - .5) * .64
-            ax.scatter(data, i + jitter, s=2.2,
-                       c="#96C9C6", alpha=.55, linewidth=0, zorder=2)
-            ax.plot([lo, hi], [i, i], color=TEAL, lw=2.6, solid_capstyle="butt")
-        ax.scatter(med, i, s=12, c=INK, edgecolor="white", linewidth=.45, zorder=3)
+            # Deterministic vertical jitter leaves each measured ratio unchanged.
+            jitter = ((np.arange(len(data)) * .618033989) % 1 - .5) * .69
+            ax.scatter(data, i + jitter, s=1.2, c="#72B7B3", alpha=.44, linewidth=0)
+            ax.plot([lo, hi], [i, i], color=TEAL, lw=2.2, solid_capstyle="butt")
+        ax.scatter(med, i, s=8, c=INK, edgecolor="white", linewidth=.45, zorder=3)
 
-    title(326, 1.8, "(c) Speaker similarity")
-    ax = box(347, 15, 103, 56)
+    # The pair-level panels share the right column.
+    label(146, 5, "(c) Speaker pairs")
+    label(146, 72, "(d) Durations")
+    ax = box(166, 22, 48, 27)
     edges = np.linspace(-.33, .15, 25)
-    for key, label, color, ls in [("camp", "CAM++", BLUE, "-"),
-                                  ("wavlm", "WavLM", TEAL, "--")]:
-        counts, _ = np.histogram(column(key), bins=edges)
-        assert sum(counts) == len(values)
-        ax.stairs(counts, edges, color=color, lw=1.2, ls=ls, label=label)
-    ax.axvline(.15, color=ORANGE, ls=":", lw=1.2)
-    ax.set_xlim(-.335, .18)
-    ax.set_xticks([-.3, -.15, 0, .15], ["−0.30", "−0.15", "0", "0.15"])
+    for key, name, color, ls in [("camp", "CAM++", BLUE, "-"),
+                                 ("wavlm", "WavLM", TEAL, "--")]:
+        freq, _ = np.histogram(column(key), bins=edges)
+        assert sum(freq) == len(values) and freq.max() <= 121
+        ax.stairs(freq, edges, color=color, lw=.85, ls=ls, label=name)
+    ax.axvline(.15, color=ORANGE, ls=":", lw=1.1)
+    ax.set_xlim(-.335, .182)
+    ax.set_xticks([-.3, 0, .15], ["−0.3", "0", "0.15"])
     ax.set_ylim(0, 121)
     ax.set_yticks([0, 50, 100])
-    ax.set_ylabel("Pairs", labelpad=1)
-    ax.legend(loc="upper left", handlelength=1.35, handletextpad=.45,
-              borderaxespad=.22, labelspacing=.24, fontsize=6.5)
-    ax.set_xlabel("Cosine similarity", labelpad=1.6)
+    ax.set_ylabel("Pairs", labelpad=0)
+    ax.legend(loc="lower right", bbox_to_anchor=(1.05, 1.13), ncol=2, handlelength=1.5,
+              handletextpad=.35, columnspacing=.8, borderpad=0, borderaxespad=0, fontsize=6)
+    ax.set_xlabel("Cosine similarity", labelpad=0)
 
-    title(326, 98, "(d) Paired durations")
-    ax = box(347, 113, 103, bottom - 113)
-    ax.scatter(column("target_s"), column("reference_s"), s=2.1, color=BLUE,
-               linewidths=0, alpha=.42)
+    ax = box(166, 81, 48, 29)
+    ax.scatter(column("target_s"), column("reference_s"), s=1, color=BLUE,
+               linewidths=0, alpha=.35)
+    # r / (t + r) = 0.30 gives r = 3t / 7, up to the 3 s reference cap.
     ax.plot([5, 7], [15 / 7, 3], color=ORANGE, lw=1.1)
-    ax.text(5.03, 2.92, "30% limit", color=ORANGE, va="top", fontsize=6.6)
+    ax.text(5.04, 2.97, "30%", color=ORANGE, va="top", fontsize=6, weight="bold")
     ax.set(xlim=(4.95, 9.05), ylim=(1.97, 3.04), xticks=[5, 6, 7, 8, 9], yticks=[2, 2.5, 3])
     ax.set_ylabel("Ref. (s)", labelpad=1)
-    ax.set_xlabel("Target (s)", labelpad=1.6)
+    ax.set_xlabel("Target (s)", labelpad=1)
 
     print("Means", {k: column(k).mean() for k in ("target_s", "reference_s", "share_pct")})
     print("Target hours", column("target_s").sum() / 3600)
-    fig.savefig(HERE / "CrossDub-Bench.pdf", dpi=420, metadata={"CreationDate": None})
-    fig.savefig(OUT / "CrossDub-Bench.svg", dpi=420, metadata={"Date": None})
+    fig.savefig(HERE / "CrossDub-Bench.pdf", dpi=600, metadata={"CreationDate": None})
+    fig.savefig(OUT / "CrossDub-Bench.svg", dpi=600, metadata={"Date": None})
     fig.savefig(OUT / "CrossDub-Bench.png", dpi=300)
     fig.savefig(OUT / "CrossDub-Bench.tiff", dpi=600, pil_kwargs={"compression": "tiff_lzw"})
     plt.close(fig)

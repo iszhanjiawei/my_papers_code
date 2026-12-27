@@ -1,17 +1,16 @@
 % !TeX root = manuscript.tex
-% Queue the full-width figure before the heading so they can share a page.
-\begin{figure*}[t]
+\begin{figure}[t]
   \centering
-  \includegraphics[width=\textwidth]{figures/CrossDub-Bench.pdf}
+  \includegraphics[width=\columnwidth]{figures/CrossDub-Bench.pdf}
   \caption{\textbf{Overview of CrossDub-Bench.}
-    (a) Example frames and the share of target clips in each program format.
-    (b) Light dots show each clip's median face height relative to frame height.
-    Dark dots and bars indicate the median and interquartile range by format.
-    (c) Target--reference speaker similarities for two encoders.
-    (d) Target and reference durations for each pair.
-    Orange lines mark the selection thresholds.}
+    (a) Example frames and clip shares by format.
+    (b) Each light dot shows a clip's median ratio of face height
+    to frame height. Dark dots and bars show the median and
+    interquartile range by format.
+    Orange lines mark the limits on (c) target--reference speaker
+    similarity (0.15) and (d) the reference share of total duration (30\%).}
   \label{fig:crossdub}
-\end{figure*}
+\end{figure}
 
 \section{CrossDub-Bench}
 \label{sec:crossdub}
