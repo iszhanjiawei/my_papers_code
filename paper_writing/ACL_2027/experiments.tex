@@ -2,13 +2,21 @@
 \section{Experiments}
 \label{sec:experiments}
 
-\subsection{Datasets}
-\label{subsec:datasets}
+\begingroup
+% Keep at least three lines on either side of a column break.
+\clubpenalties 3 10000 10000 0
+\widowpenalties 3 10000 10000 0
 
+% Keep each heading and the first word together at normal line spacing.
+\newcommand{\evalheading}[1]{%
+  \par{\setlength{\parskip}{0pt}\noindent\textbf{#1.}}%
+  \nobreak\space\ignorespaces}
+
+\evalheading{Datasets}
 We train and evaluate models separately on CelebV-Dub and VoxDub-EN-80h.
 We reserve CrossDub-Bench (Section~\ref{sec:crossdub}) for evaluation only.
 
-\paragraph{CelebV-Dub.}
+\evalheading{CelebV-Dub}
 This dataset draws expressive English dialogue from vlogs, dramas,
 and films in CelebV-HQ and CelebV-Text~\citep{sungbin2025voicecraftdub}.
 After preprocessing, we retained 79,613 training utterances (91.1 hours)
@@ -17,7 +25,7 @@ from 8,192 videos. The original test split contains 213 clips from
 conversational exchanges to step-by-step explanations in cooking
 and video editing tutorials.
 
-\paragraph{VoxDub-EN-80h.}
+\evalheading{VoxDub-EN-80h}
 We used the English segment annotations from VoxDub~\citep{wang2026voxdub}
 to extract clips from YouTube videos. We separated vocals and checked
 audio quality and transcript accuracy. The training split contains
@@ -30,9 +38,7 @@ are held out from training and validation. The clips last 5--9~s and
 span close-ups of news presenters and vloggers, podcast recordings,
 classroom lectures, and wider shots of speakers on stage.
 
-\subsection{Evaluation Metrics}
-\label{subsec:evaluation_metrics}
-
+\evalheading{Evaluation Metrics}
 We transcribe speech with Whisper large-v3~\citep{radford2023whisper}
 (beam size 5), ignoring case and punctuation. Corpus \emph{word
 error rate} (WER) counts substitutions, deletions, and
@@ -101,9 +107,7 @@ features~\citep{shi2022avhubert} over frames, then clips.
   \label{tab:voxdub_objective}
 \end{table}
 
-\subsection{Implementation Details}
-\label{subsec:implementation_details}
-
+\evalheading{Implementation Details}
 We encode 16-kHz speech with Semantic-VAE and interpolate 25-Hz lip
 features to match the 40-Hz speech latents. Concatenating each
 64-dimensional noisy latent with its acoustic context yields 128
@@ -123,20 +127,14 @@ exponentially averaged weights and 32 Euler steps with a sway
 coefficient of $-1$. The guidance scale is 5 for text and reference
 speech jointly and 2 for video.
 
-\subsection{Performance Evaluations}
-\label{subsec:quantitative_evaluation}
-
-% Keep each heading and the first word together at normal line spacing.
-\newcommand{\evalheading}[1]{%
-  \par{\setlength{\parskip}{0pt}\noindent\textbf{#1.}}%
-  \nobreak\space\ignorespaces}
-
+\evalheading{Performance Evaluations}
 We compare JointDub with HPMDubbing~\citep{cong2023hpmdubbing},
 StyleDubber~\citep{cong2024styledubber},
 Speaker2Dubber~\citep{zhang2024speaker2dubber},
 ProDubber~\citep{zhang2025produbber}, and
 AlignDiT~\citep{choi2025aligndit}. All six systems receive the
 same silent video, script, and speech from a different speaker.
+
 In Tables~\ref{tab:celebvdub_objective} and~\ref{tab:voxdub_objective},
 the ground truth (GT) rows give WER on the original speech and
 self-similarities for the reference voice and original audiovisual pair.
@@ -286,3 +284,4 @@ harmonics in GT. The first group curves upward in AlignDiT,
 and the second is largely absent in ProDubber. In (b), JointDub
 preserves the quiet interval in GT, while HPMDubbing and
 StyleDubber show additional activity during the pause.
+\par\endgroup
