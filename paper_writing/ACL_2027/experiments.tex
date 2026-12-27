@@ -7,12 +7,7 @@
 \clubpenalties 3 10000 10000 0
 \widowpenalties 3 10000 10000 0
 
-% Keep each heading and the first word together at normal line spacing.
-\newcommand{\evalheading}[1]{%
-  \par{\setlength{\parskip}{0pt}\noindent\textbf{#1.}}%
-  \nobreak\space\ignorespaces}
-
-\evalheading{Datasets}
+\paragraph{Datasets.}
 We train and evaluate models separately on CelebV-Dub and VoxDub-EN-80h.
 We reserve CrossDub-Bench (Section~\ref{sec:crossdub}) for evaluation only.
 
@@ -37,7 +32,7 @@ are held out from training and validation. The clips last 5--9~s and
 span close-ups of news presenters and vloggers, podcast recordings,
 classroom lectures, and wider shots of speakers on stage.
 
-\evalheading{Evaluation Metrics}
+\paragraph{Evaluation Metrics.}
 We transcribe speech with Whisper large-v3~\citep{radford2023whisper}
 (beam size 5), ignoring case and punctuation. Corpus \emph{word
 error rate} (WER) counts substitutions, deletions, and
@@ -106,7 +101,7 @@ features~\citep{shi2022avhubert} over frames, then clips.
   \label{tab:voxdub_objective}
 \end{table}
 
-\evalheading{Implementation Details}
+\paragraph{Implementation Details.}
 We encode 16-kHz speech with Semantic-VAE and interpolate 25-Hz lip
 features to match the 40-Hz speech latents. Concatenating each
 64-dimensional noisy latent with its acoustic context yields 128
@@ -126,7 +121,7 @@ exponentially averaged weights and 32 Euler steps with a sway
 coefficient of $-1$. The guidance scale is 5 for text and reference
 speech jointly and 2 for video.
 
-\evalheading{Performance Evaluations}
+\paragraph{Performance Evaluations.}
 We compare JointDub with HPMDubbing~\citep{cong2023hpmdubbing},
 StyleDubber~\citep{cong2024styledubber},
 Speaker2Dubber~\citep{zhang2024speaker2dubber},
@@ -157,7 +152,7 @@ self-similarities for the reference voice and original audiovisual pair.
   \label{fig:mel}
 \end{figure*}
 
-\evalheading{Results on the CelebV-Dub Benchmark}
+\paragraph{Results on the CelebV-Dub Benchmark.}
 As shown in Table~\ref{tab:celebvdub_objective}, JointDub ranks
 first on all three metrics. AlignDiT is the strongest
 baseline for speaker similarity and lip synchrony. JointDub improves
@@ -170,7 +165,7 @@ reference speech, JointDub achieves a lower WER than StyleDubber
 (4.83\% vs.\ 8.11\%). On the remaining 125 clips, StyleDubber
 leads (3.28\% vs.\ 4.14\%).
 
-\evalheading{Results on the VoxDub-EN-80h Benchmark}
+\paragraph{Results on the VoxDub-EN-80h Benchmark.}
 In Table~\ref{tab:voxdub_objective}, JointDub achieves the lowest WER
 (2.16\%). ProDubber and the original speech both yield 2.19\% WER,
 just one more edit across 3,886 words. The two dubbing systems
@@ -211,7 +206,7 @@ strongest baseline on both metrics, are 0.08 and 0.04.
   \label{tab:crossdub_objective}
 \end{table}
 
-\evalheading{Results on the CrossDub-Bench Benchmark}
+\paragraph{Results on the CrossDub-Bench Benchmark.}
 In Table~\ref{tab:crossdub_objective}, the JointDub variant uses
 six MM-DiT blocks and twelve audio-only blocks. It ranks first
 on SPKSIM and AVSync, ahead of AlignDiT by 0.16 and 0.05,
@@ -251,7 +246,7 @@ lowest AVSync (0.10).
   \label{tab:cross_speaker_mos}
 \end{table}
 
-\evalheading{Subjective MOS Evaluation}
+\paragraph{Subjective MOS Evaluation.}
 Following \citet{cong2026ultradub}, we designed a five-point mean
 opinion score (MOS) study with 30 clips per test set. Listeners
 will rate speech naturalness (MOS-N) before hearing the reference,
@@ -263,7 +258,7 @@ JointDub's illustrative MOS-N and MOS-S scores
 (Table~\ref{tab:cross_speaker_mos}) are 4.03 and 3.99 on
 CelebV-Dub and 4.12 and 4.07 on VoxDub-EN-80h.
 
-\evalheading{Attention Visualization}
+\paragraph{Attention Visualization.}
 Both models learn alignment implicitly. Following
 \citet{cong2026ultradub}, we examine whether attention switches
 to the target script at the first target frame
@@ -275,7 +270,7 @@ from \emph{k} to the initial \emph{a} of \emph{and} where
 the dashed lines intersect. Appendix~\ref{sec:attention}
 reports paired results for all 213 clips.
 
-\evalheading{Mel-Spectrogram Visualization}
+\paragraph{Mel-Spectrogram Visualization.}
 In Figure~\ref{fig:mel}, the white dashed boxes highlight local
 harmonic structure, and the pink dashed boxes mark a pause.
 In (a), JointDub reproduces the two groups of nearly horizontal
