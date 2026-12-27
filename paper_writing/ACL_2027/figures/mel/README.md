@@ -19,7 +19,7 @@ clips where JointDub matched the timing and local structure of GT, with
 few transcription errors in HPMDubbing. The examples illustrate two
 specific features and do not establish a ranking for the test set.
 
-The white boxes show two groups of harmonics. The green boxes span the
+The white boxes show two groups of harmonics. The pink boxes span the
 quiet interval in GT. The marked range is identical for every method.
 Each excerpt lasts 1.5 seconds. The four frames in its video grid follow
 reading order, from left to right and then top to bottom. Each is the full
@@ -74,7 +74,7 @@ all seven recordings. There is no time shifting or warping.
 The spectrogram uses a 40 ms periodic Hann window with a 10 ms hop,
 reflection at both ends, a 640-point FFT and 80 Slaney Mel filters from
 0 to 8 kHz. Power is expressed in dB relative to each full recording's
-strongest time-frequency cell. All panels use the same inferno color scale
+strongest time-frequency cell. All panels use the same viridis color scale
 from −65 to 0 dB. The display clips values below −65 dB. The arrays used
 for diagnostics retain values down to −80 dB.
 

@@ -21,13 +21,13 @@ mpl.rcParams.update({
 WIDTH_MM = 160
 WIDTH = WIDTH_MM / 25.4 * 72
 STEM = "Mel-Spectrogram"
-SCALE = dict(cmap="inferno", vmin=-65, vmax=0, aspect="auto", interpolation="none")
+SCALE = dict(cmap="viridis", vmin=-65, vmax=0, aspect="auto", interpolation="none")
 # Zero-based manifest index, full ID, first 10 ms bin, last bin (exclusive).
 EXCERPTS = ((158, "test/ankijBUHM1A/S00037", 500, 650),
             (2, "test/BwhDdXFnUho/S00012", 220, 370))
 HARMONICS = (540, 602, 38)  # Time bins [start, stop), number of low bands
 PAUSE = (270, 315)
-GREEN = "#67f475"
+PAUSE_COLOR = "#ff528b"
 MUTED = "#45556a"
 
 
@@ -148,7 +148,7 @@ def draw(data, names):
             else:
                 l, r = PAUSE
                 outline(fig, x+(l-start)*dx, y-0.4, (r-l)*dx, height+0.8,
-                        GREEN, 1.0, (3.4, 1.9))
+                        PAUSE_COLOR, 1.0, (3.4, 1.9))
     return fig
 
 
