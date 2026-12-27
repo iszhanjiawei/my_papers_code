@@ -1,26 +1,29 @@
 # Mel-spectrograms on VoxDub-EN-80h
 
 This two-column figure uses the same cross-speaker evaluation as Table 2.
-Each panel shows one target video, its original soundtrack (GT) and all
-six dubs. Within a panel the audio rows share the same time axis. Time
-labels refer to the start of the original clip.
+Each row shows one target video, its original soundtrack (GT) and six dubs.
+The seven spectrograms share a time axis within each row. Time runs from
+left to right and the time labels refer to the start of the original clip.
+GT, JointDub and AlignDiT occupy adjacent columns for direct comparison.
+The stored arrays retain the model order in Table 2.
 
 ## Examples
 
 | Panel | Manifest index | Target ID | Excerpt | Highlight |
 | --- | --- | --- | --- | --- |
-| (a) | 158 | test/ankijBUHM1A/S00037 | 5.00–8.00 s | 5.40–6.02 s, lowest 38 Mel bands |
-| (b) | 002 | test/BwhDdXFnUho/S00012 | 1.50–4.50 s | 2.70–3.15 s, all bands |
+| (a) | 158 | test/ankijBUHM1A/S00037 | 5.00–6.50 s | 5.40–6.02 s, lowest 38 Mel bands |
+| (b) | 002 | test/BwhDdXFnUho/S00012 | 2.20–3.70 s | 2.70–3.15 s, all bands |
 
 We selected two examples after inspecting all 200 targets. We looked for
 clips where JointDub matched the timing and local structure of GT, with
 few transcription errors in HPMDubbing. The examples illustrate two
 specific features and do not establish a ranking for the test set.
 
-The white boxes show two groups of harmonics. The green box spans the
+The white boxes show two groups of harmonics. The green boxes span the
 quiet interval in GT. The marked range is identical for every method.
-Both excerpts have a duration of three seconds. Each strip shows the full
-video frame at the midpoint of each quarter of the displayed time span.
+Each excerpt lasts 1.5 seconds. The four frames in its video grid follow
+reading order, from left to right and then top to bottom. Each is the full
+frame at the midpoint of one quarter of the displayed interval.
 Indices start at zero. Intervals include the start and exclude the end.
 
 ## Redraw from the analysis archive

@@ -194,6 +194,15 @@ of AlignDiT on EMOSIM (0.75 vs.\ 0.74) and second on WER
 (4.10\%). ProDubber has the lowest WER (3.43\%) and the
 lowest AVSync (0.10).
 
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/Mel-Spectrogram.pdf}
+  \caption{\textbf{Mel-spectrograms on VoxDub-EN-80h.}
+    Each row compares the original speech (GT) and six dubs of the same video.
+    Frequency increases upward. Brighter colors indicate higher relative power.}
+  \label{fig:mel}
+\end{figure*}
+
 % Replace the illustrative scores and uncertainty terms together with
 % the discussion once the listening study is complete.
 \begin{table}[t]
@@ -236,15 +245,6 @@ lowest AVSync (0.10).
   \label{fig:attention}
 \end{minipage}\par\medskip
 
-\begin{figure*}[!b]
-  \centering
-  \includegraphics[width=0.90\textwidth]{figures/Mel-Spectrogram.pdf}
-  \caption{\textbf{Mel-spectrograms on VoxDub-EN-80h.}
-    Each column compares six dubs with the original speech (GT).
-    Frequency increases upward. Brighter colors indicate higher relative power.}
-  \label{fig:mel}
-\end{figure*}
-
 \subsubsection*{Subjective MOS Evaluation}
 Following \citet{cong2026ultradub}, we designed a five-point mean
 opinion score (MOS) study with 30 clips per test set. Listeners
@@ -271,7 +271,7 @@ reports paired results for all 213 clips.
 
 \paragraph{Mel-Spectrogram Visualization.}
 In Figure~\ref{fig:mel}, the white dashed boxes highlight local
-harmonic structure, and the green dashed box marks a pause.
+harmonic structure, and the green dashed boxes mark a pause.
 In (a), JointDub reproduces the two groups of nearly horizontal
 harmonics in GT. The first group curves upward in AlignDiT,
 and the second is largely absent in ProDubber. In (b), JointDub

@@ -23,12 +23,18 @@ WIDTH = WIDTH_MM / 25.4 * 72
 STEM = "Mel-Spectrogram"
 SCALE = dict(cmap="inferno", vmin=-65, vmax=0, aspect="auto", interpolation="none")
 # Zero-based manifest index, full ID, first 10 ms bin, last bin (exclusive).
-EXCERPTS = ((158, "test/ankijBUHM1A/S00037", 500, 800),
-            (2, "test/BwhDdXFnUho/S00012", 150, 450))
+EXCERPTS = ((158, "test/ankijBUHM1A/S00037", 500, 650),
+            (2, "test/BwhDdXFnUho/S00012", 220, 370))
 HARMONICS = (540, 602, 38)  # Time bins [start, stop), number of low bands
 PAUSE = (270, 315)
 GREEN = "#67f475"
 MUTED = "#45556a"
+
+
+def video_indices(start, stop):
+    """Sample the midpoint of each quarter of a 100 Hz excerpt at 25 fps."""
+    times = start + (np.arange(4)+0.5)/4 * (stop-start)
+    return np.floor(times * 25 / 100).astype(int)
 
 
 def extract(source, manifest, records, out):
@@ -42,9 +48,7 @@ def extract(source, manifest, records, out):
             assert row["id"] == key
             cap = cv2.VideoCapture(row["video"])
             assert cap.get(cv2.CAP_PROP_FPS) == row["fps"] == 25
-            # The midpoint of each quarter of the displayed time range.
-            times = start + (np.arange(4)+0.5)/4 * (stop-start)
-            indices = np.floor(times * row["fps"] / 100).astype(int)
+            indices = video_indices(start, stop)
             frames = []
             for index in indices:
                 cap.set(cv2.CAP_PROP_POS_FRAMES, int(index))
@@ -94,46 +98,57 @@ def row_labels(fig, names, anchor, top, height, gap, size):
               name + (" (ours)" if j == 6 else ""), size=size, bold=j in (0, 6))
 
 
+# Keep GT and the two implicit alignment systems adjacent for comparison.
+COLUMNS = (0, 6, 5, 4, 3, 2, 1)
+
+
 def draw(data, names):
-    left, gutter, right = 76, 10, 2
-    w = (WIDTH-left-gutter-right)/2
-    fw = (w-3)/4
-    fh = fw*9/16
-    height, gap, bottom = 33.4, 2.3, 15
-    top = bottom + 7*height + 6*gap
-    total = top + 4 + fh + 17
+    """One row per excerpt, with all seven recordings on the same time grid."""
+    left, gutter, right = 63, 3.7, 1.5
+    w = (WIDTH-left-6*gutter-right)/7
+    height, gap, top_margin, bottom = 49, 6, 14, 1.8
+    total = 2*height + top_margin + gap + bottom
     fig = plt.figure(figsize=(WIDTH/72, total/72))
-    row_labels(fig, names, left-5, top, height, gap, 8)
-    label(fig, left-5, top+4+fh/2, "Video", bold=True)
-    label(fig, left-5, 5.5, "Time (s)", size=7.5, color=MUTED)
-    titles = ("(a)  Harmonic structure", "(b)  Pause timing")
-    for col, (i, key, start, stop) in enumerate(EXCERPTS):
+    video_x, video_w = 2, left-2-gutter-1
+    center = video_x+video_w/2
+    label(fig, center, total-6, "Video", size=7, align="center", bold=True)
+    for col, j in enumerate(COLUMNS):
+        name = names[j] + (" (ours)" if j == 6 else "")
+        label(fig, left+col*(w+gutter)+w/2, total-6, name,
+              size=6.4, align="center", bold=j in (0, 6))
+
+    for row, (i, key, start, stop) in enumerate(EXCERPTS):
         assert str(data[f"id_{i:03}"]) == key
-        x = left + col*(w+gutter)
-        dx = w/(stop-start)
-        label(fig, x+w/2, total-7, titles[col], size=9.4, align="center", bold=True)
-        for j, image in enumerate(data[f"images_{i:03}"]):
-            ax = panel(fig, x+j*(fw+1), top+4, fw, fh)
-            ax.imshow(image, aspect="auto", interpolation="none")
+        y = total-top_margin-height-row*(height+gap)
+        if not np.array_equal(data[f"indices_{i:03}"], video_indices(start, stop)):
+            raise ValueError("Video frames do not match the excerpt. Re-extract with --manifest.")
+        frames = data[f"images_{i:03}"]
+        assert len(frames) == 4
+        fw = (video_w-1)/2
+        fh = fw*9/16
+        for j, image in enumerate(frames):
+            px = video_x + (j%2)*(fw+1)
+            py = y+height-fh-(j//2)*(fh+1)
+            panel(fig, px, py, fw, fh).imshow(image, aspect="auto", interpolation="none")
+        title = ("(a) Harmonics", "(b) Pause timing")[row]
+        label(fig, center, y+11.6, title, size=6.4, align="center", bold=True)
+        label(fig, center, y+3.5, f"{start/100:.1f}–{stop/100:.1f} s",
+              size=6.4, align="center", color=MUTED)
+
         spec = data[f"mel_{i:03}"][:, :, start:stop]
-        assert spec.shape == (7, 80, 300)
-        for j, m in enumerate(spec):
-            y = top-height-j*(height+gap)
-            panel(fig, x, y, w, height).imshow(m, origin="lower", **SCALE)
-            if col == 0:
+        assert spec.shape == (7, 80, 150)
+        dx = w / (stop-start)
+        for col, j in enumerate(COLUMNS):
+            x = left+col*(w+gutter)
+            panel(fig, x, y, w, height).imshow(spec[j], origin="lower", **SCALE)
+            if row == 0:
                 l, r, bands = HARMONICS
                 outline(fig, x+(l-start)*dx, y, (r-l)*dx, height*bands/80,
-                        "white", 0.95, (3.2, 1.8))
-        if col == 1:
-            l, r = PAUSE
-            outline(fig, x+(l-start)*dx, bottom-0.6, (r-l)*dx, top-bottom+1.2,
-                    GREEN, 1.25, (4.0, 2.0))
-        for tick in range(start, stop+1, 50):
-            pos = x+(tick-start)*dx
-            side = "left" if tick == start else "right" if tick == stop else "center"
-            label(fig, pos, 5.5, f"{tick/100:.1f}", size=7.3, align=side, color=MUTED)
-            fig.add_artist(mpl.lines.Line2D([pos/WIDTH]*2, [(bottom-2)/total, bottom/total],
-                           color=MUTED, linewidth=0.55, transform=fig.transFigure))
+                        "white", 0.8, (3.1, 1.8))
+            else:
+                l, r = PAUSE
+                outline(fig, x+(l-start)*dx, y-0.4, (r-l)*dx, height+0.8,
+                        GREEN, 1.0, (3.4, 1.9))
     return fig
 
 
