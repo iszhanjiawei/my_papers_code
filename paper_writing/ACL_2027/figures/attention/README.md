@@ -37,23 +37,37 @@ Unplotted cells take the background color. This sparse view shows agreement
 among steps. The appendix heatmaps show pooled weights on a square-root
 scale of 0–55 percent. No temporal smoothing or alignment fitting is applied.
 
-The horizontal and vertical guides lie between the last reference and
-first target positions in text and time, respectively. Each lower panel
-shows the same data around that intersection, with seven characters and
-500 ms on either side. A check indicates that the two adjacent frames
-select characters from the corresponding transcripts. A cross indicates
-that this condition fails. These symbols concern only the local switch.
+Both panels use the same CelebV-Dub input, manifest index 69 (zero-based).
+We chose this example to illustrate how attention to the reference can
+continue into the start of the target. The horizontal guide separates
+reference and target characters. The vertical guide marks the start of
+the first target frame on each model's own time grid. The orange boxes
+span six characters and 200 ms on either side of the intersection.
+The lower panels enlarge exactly those cells, using the same linear
+color scale as the full paths.
 
-We selected the following examples for the timing patterns they illustrate.
-All indices below are zero-based. Use the paired analysis in Appendix E
-for comparisons across clips.
+The reference ends with *back* and the target starts with *and*. We
+measure the time from the first target frame to the first frame where
+the modal character belongs to the target script. The arrows point to
+the interval of continued reference attention and to the boundary
+crossing. Times describe the attention paths inside the models. The
+figure does not measure the acoustic onset of the synthesized word.
 
-- AlignDiT, manifest row 61, has its first target frame at 180. Frames
-  167–174 select character 31 (*i*) and frames 175–179 select character
-  32 (*n*) in *into*. The switch is 13 frames early at 100 Hz.
-- JointDub, manifest row 124, switches from character 26 (the final *t*
-  of *first*) at frame 43 to character 27 (the initial *l* of *like*)
-  at frame 44, the first target frame at 40 Hz.
+- AlignDiT first enters the target frames at index 268 (100 Hz).
+  The modal character remains 64 (*k*) for frames 268–270, winning
+  32, 26 and 18 of 32 steps. It switches to 65 (*a*) at frame 271,
+  30 ms after the frame boundary.
+- JointDub (40 Hz) switches from character 64 at frame 106 to character
+  65 at frame 107, the first target frame. The two characters win 19 and
+  21 of 32 steps on their respective frames.
+
+The two paths have no ties at the switch. If the inserted separators are
+included, AlignDiT selects *k* on frames 268–269, *a* on 270 and the two
+separators on 271–272 before returning to *a*. JointDub still switches
+directly from *k* to *a*. With the separators excluded, selecting the
+peak of the mean weights across steps places the AlignDiT switch at
+20 ms and the JointDub switch at 0 ms. Appendix E reports paired
+measurements across all 213 clips.
 
 ## Recompute from the original evaluation
 
@@ -72,7 +86,7 @@ python summarize.py "$WORK/raw" "$WORK/source" "$MANIFEST"
 python paths.py "$WORK/raw" "$WORK/source"
 python -u extract.py "$RUN" "$WORK/trace" aligndit --trace-head 12 6
 python -u extract.py "$RUN" "$WORK/trace" ours --trace-head 7 7
-python paths.py "$WORK/raw" "$WORK/source" --traces "$WORK/trace" --indices 61 124
+python paths.py "$WORK/raw" "$WORK/source" --traces "$WORK/trace" --indices 69 69
 python plot.py "$WORK/source" "$WORK/figure"
 ```
 

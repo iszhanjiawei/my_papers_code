@@ -51,87 +51,105 @@ def guides(ax, cut):
 
 
 def path_figure(data):
-    """Two native time grids. Lower panels enlarge the same cells as above."""
-    from matplotlib.patches import Circle
-    from matplotlib.lines import Line2D
+    """Show one paired input at native resolution and a common time scale."""
+    import matplotlib.patheffects as effects
+    from matplotlib.colors import LinearSegmentedColormap
+    from matplotlib.patches import Rectangle
 
-    # Share labels so both paths stay legible in one ACL column.
-    span, height = 1562, 1315
-    fig = plt.figure(figsize=(COLUMN_MM/25.4, COLUMN_MM/25.4 * height/span))
-    unit = fig.get_figwidth()*72/span
-    serif = "STIXGeneral"
+    for key in ("index", "id", "ref_id", "reference_chars"):
+        assert data["aligndit_" + key] == data["ours_" + key]
+    cmap = LinearSegmentedColormap.from_list("boundary", [
+        "#101b37", "#1d4572", "#118487", "#50c5a4", "#efe672", "#fff9bf",
+    ], N=256)
+    orange, rust = "#ff9358", "#a5401e"
+    width, height = COLUMN_MM * 72 / 25.4, 197
+    fig = plt.figure(figsize=(width / 72, height / 72))
 
     def axes(x, y, w, h):
-        return fig.add_axes([x/span, 1-(y+h)/height, w/span, h/height])
+        return fig.add_axes([x / width, 1 - (y+h) / height, w / width, h / height])
 
-    def text(x, y, value, size, **kwargs):
-        fig.text(x/span, 1-y/height, value, fontsize=unit*size, ha="center",
-                 va="center", **kwargs)
+    def text(x, y, value, size=6, bold=False, **kwargs):
+        fig.text(x / width, 1-y / height, value, fontsize=size, ha="center",
+                 va="center", weight="bold" if bold else "normal", **kwargs)
 
-    def stroke(xy, color):
-        x, y = np.array(xy).T
-        fig.add_artist(Line2D(x/span, 1-y/height, color=color, lw=unit*15,
-                              solid_capstyle="butt", solid_joinstyle="miter",
-                              transform=fig.transFigure))
+    def heatmap(ax, cells, bounds):
+        im = ax.imshow(cells, extent=bounds, origin="lower", aspect="auto",
+                       interpolation="nearest", cmap=cmap, vmin=0, vmax=1)
+        for draw in (ax.axvline, ax.axhline):
+            draw(0, lw=.52, ls=(0, (3.1, 2.25)), color="white", alpha=.96)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.spines[:].set_visible(False)
+        return im
 
-    text(773, 811, "Reference-to-target Boundary Details", 53, family=serif, color="#ee0000")
-    for model, title, x in [("aligndit", "AlignDiT", 162), ("ours", "JointDub (Ours)", 834)]:
-        cut = int(data[model + "_reference_chars"])
+    # Place panels in points from the top left of one ACL column.
+    w, top, full_h, zoom, zoom_h = 92, 12, 89, 130, 43
+    ms, tokens = 200, 6
+    cut = int(data["ours_reference_chars"])
+    chars = data["ours_weights"].shape[-1] - 2
+    ref_h = full_h * cut / chars
+    text(4.5, top+full_h/2, "Text tokens", 6.4, True, rotation=90)
+    text(13.8, top+(full_h-ref_h)/2, "Target", 5.35, rotation=90)
+    text(13.8, top+full_h-ref_h/2, "Reference", 5.35, rotation=90)
+    for label, frac in (("Tgt.", .25), ("Ref.", .75)):
+        text(10, zoom + frac * zoom_h, label, 5.9)
+
+    panels = [("aligndit", "(a)  AlignDiT", 20), ("ours", "(b)  JointDub (Ours)", 123)]
+    for model, title, x in panels:
         p, hz = (int(data[model+"_"+key]) for key in ("prefix", "hz"))
-        col, share = data[model+"_path"], data[model+"_share"]
-        n = data[model+"_weights"].shape[-1] - 2
-        assert col.shape == share.shape and np.all((share > 0) & (share <= 1))
-        pixels = np.zeros((n, len(col)))
-        pixels[col, np.arange(len(col))] = share
-        text(x+275, 43, title, 55, color="black")
-        for detail, (y, h) in enumerate([(86, 570), (849, 400)]):
-            ax = axes(x, y, 550, h)
-            if detail:
-                radius, half_tokens = hz // 2, 7
-                assert radius <= p <= len(col)-radius and half_tokens <= cut <= n-half_tokens
-                patch = pixels[cut-half_tokens:cut+half_tokens, p-radius:p+radius]
-                ax.set_xticks([])
-                ax.set_yticks([])
-                xx, yy = radius-.5, half_tokens-.5
-            else:
-                patch = pixels
-                ax.set_xticks(np.arange(0, len(col), 200 if hz == 100 else 40))
-                ax.set_yticks(np.arange(0, n, 30 if n > 100 else 20))
-                xx, yy = p-.5, cut-.5
-            im = ax.imshow(patch, aspect="auto", origin="lower", interpolation="nearest",
-                           cmap="viridis", vmin=0, vmax=1)
-            for draw, pos in [(ax.axvline, xx), (ax.axhline, yy)]:
-                draw(pos, color="white", lw=3.1*unit, ls=(0, (3.3, 2.1)))
-            for spine in ax.spines.values():
-                spine.set_visible(True)
-                spine.set_color("black")
-                spine.set_linewidth(2.6*unit)
-            ax.tick_params(color="black", labelcolor="black", length=8*unit, width=2.5*unit,
-                           pad=7*unit, labelsize=40*unit)
-            for tick in ax.get_xticklabels()+ax.get_yticklabels():
-                tick.set_family(serif)
-            ax.set_xlabel("Hidden Frame Index", fontsize=46*unit, family=serif,
-                          color="black", labelpad=(15 if detail else 5)*unit)
-            if model == "aligndit":
-                text(42, y+h/2, "Text Token Index", 46, color="black", family=serif, rotation=90)
-        # Test the two frames directly adjacent to the transition.
-        ok = col[p-1] < cut <= col[p]
-        center = (x+263, 1037)
-        fig.add_artist(Circle(np.array([center[0], height-center[1]]) * unit/72,
-                              94*unit/72, transform=fig.dpi_scale_trans, facecolor="none",
-                              edgecolor="white", lw=10*unit))
-        if ok:
-            stroke([(x+344,1139), (x+373,1168), (x+431,1110)], "#52d600")
-        else:
-            stroke([(x+357,1117), (x+424,1184)], "#ff0000")
-            stroke([(x+424,1117), (x+357,1184)], "#ff0000")
-    cb = fig.colorbar(im, cax=axes(1412, 86, 32, 1163), ticks=np.linspace(0,1,6),
-                      format="%.1f")
-    cb.ax.tick_params(labelsize=40*unit, colors="black", width=2.5*unit,
-                      length=9*unit, pad=8*unit)
-    cb.outline.set_visible(True)
-    cb.outline.set_edgecolor("black")
-    cb.outline.set_linewidth(2.6*unit)
+        path, share = data[model+"_path"], data[model+"_share"]
+        assert chars == data[model+"_weights"].shape[-1] - 2
+        assert path.shape == share.shape and np.all((share > 0) & (share <= 1))
+        assert np.all((0 <= path) & (path < chars))
+        cells = np.zeros((chars, len(path)))
+        cells[path, np.arange(len(path))] = share
+        text(x+w/2, 5.5, title, 7.5, True)
+        ax = axes(x, top, w, full_h)
+        frame_ms = 1000 / hz
+        extent = (-p*frame_ms, (len(path)-p)*frame_ms, -cut, chars-cut)
+        im = heatmap(ax, cells, extent)
+        ax.add_patch(Rectangle((-ms, -tokens), 2*ms, 2*tokens, zorder=3,
+                               edgecolor=orange, facecolor="none", linewidth=.8))
+        zero = x + w*p/len(path)
+        text((zero+x)/2, 109.3, "Reference\nframes", 5.95, linespacing=1.05)
+        text(zero, top+full_h-4.4, "0", 5.9, color="white",
+             bbox=dict(facecolor=cmap(0), edgecolor="none", pad=.1))
+        text((zero+x+w)/2, 109.3, "Target\nframes", 5.95, linespacing=1.05)
+        text(x+w/2, 123.2, "Boundary detail", 6.6, True, color=rust)
+
+        # A slice, not a new alignment. Keep the same bins and color scale.
+        radius = int(ms / frame_ms)
+        assert radius*frame_ms == ms and radius <= p <= len(path)-radius
+        local = path[p-radius:p+radius]-cut
+        assert np.all((-tokens <= local) & (local < tokens))
+        patch = cells[cut-tokens:cut+tokens, p-radius:p+radius]
+        ax = axes(x, zoom, w, zoom_h)
+        heatmap(ax, patch, (-ms, ms, -tokens, tokens))
+        ax.set_xticks([-ms, 0, ms], [f"−{ms}", "0", f"+{ms}"])
+        ax.tick_params(axis="x", labelsize=5.6, colors=INK, length=0, pad=1.9)
+        ax.get_xticklabels()[0].set_ha("left")
+        ax.get_xticklabels()[-1].set_ha("right")
+        # The path is monotonic in this window. Point to the reference
+        # character during the overrun or to the crossing itself.
+        assert np.all(np.diff(local) >= 0)
+        delay = (np.flatnonzero(local >= 0)[0] - radius)*frame_ms
+        assert delay >= 0
+        note = f"{delay:g} ms late" if delay else "At onset"
+        annotation = ax.annotate(
+            note, xy=(delay/2, -.5 if delay else 0), xytext=(-105, 3.4),
+            ha="center", va="center", fontsize=6.3, weight="bold", color="white",
+            arrowprops=dict(arrowstyle="->", color="white", lw=.7,
+                            shrinkA=1.5, shrinkB=1, mutation_scale=6),
+        )
+        annotation.arrow_patch.set_path_effects([
+            effects.withStroke(linewidth=1.3, foreground=cmap(0)), effects.Normal()])
+
+    text(117.5, 185, "Time from target onset (ms)", 6.1)
+    text(55, 193.3, "Fraction of steps", 5.9)
+    fig.colorbar(im, cax=axes(100, 191, 80, 4), orientation="horizontal",
+                 ticks=[]).outline.set_visible(False)
+    text(94.5, 193.2, "0", 5.8)
+    text(185.5, 193.2, "1", 5.8)
     return fig
 
 
@@ -195,8 +213,8 @@ def main():
     with np.load(args.source / "paths.npz") as data:
         fig = path_figure(data)
     args.out.mkdir(exist_ok=True, parents=True)
-    fig.savefig(args.out / "Attention.pdf", dpi=600, metadata={"CreationDate": None})
-    fig.savefig(args.out / "Attention.svg", dpi=600, metadata={"Date": None})
+    fig.savefig(args.out / "Attention.pdf", dpi=1200, metadata={"CreationDate": None})
+    fig.savefig(args.out / "Attention.svg", dpi=1200, metadata={"Date": None})
     fig.savefig(args.out / "Attention.png", dpi=1200)
     plt.close(fig)
     fig = additional_examples(args.source, stats, PowerNorm(.5, vmin=0, vmax=55))

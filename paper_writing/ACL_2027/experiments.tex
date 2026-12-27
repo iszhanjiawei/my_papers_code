@@ -205,23 +205,21 @@ CelebV-Dub and 4.12 and 4.07 on VoxDub-EN-80h.
 \begin{figure}[!ht]
   \centering
   \includegraphics[width=\columnwidth]{figures/Attention.pdf}
-  \caption{\textbf{Frame-to-text attention on CelebV-Dub.}
-    Dashed lines separate reference and target frames (vertical)
-    and tokens (horizontal). Color shows the fraction of 32 steps
-    that select the displayed token. The close-ups ($\pm500$~ms)
-    show an early switch (cross) and a switch at the boundary (check).}
+  \caption{\textbf{Frame-to-text attention on the same CelebV-Dub clip.}
+    Dashed lines mark the frame and text boundaries. Color shows the
+    fraction of 32 sampling steps that select the displayed token.
+    The lower panels enlarge the orange boxes ($\pm200$~ms).}
   \label{fig:attention}
 \end{figure}
 
 \subsubsection*{Attention Visualization}
 Both models learn alignment implicitly. Following
-\citet{cong2026ultradub}, we examine whether attention
-switches to the target script at the first target frame,
-where the dashed lines intersect in Figure~\ref{fig:attention}.
+\citet{cong2026ultradub}, we examine whether attention switches
+to the target script at the first target frame
+(Figure~\ref{fig:attention}).
 
-In the left example, AlignDiT crosses the text boundary
-130~ms early. The last 13 reference frames attend to the
-\emph{i} and \emph{n} of \emph{into}. In the right example,
-JointDub switches from \emph{first} to \emph{like} at the
-intersection. Appendix~\ref{sec:attention} reports paired
-results for all 213 clips.
+AlignDiT still attends to the final \emph{k} of \emph{back}
+for the first three target frames (30~ms). JointDub switches
+from \emph{k} to the initial \emph{a} of \emph{and} where
+the dashed lines intersect. Appendix~\ref{sec:attention}
+reports paired results for all 213 clips.

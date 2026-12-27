@@ -203,9 +203,11 @@ counting from one. This criterion uses neither boundary.
 For Figure~\ref{fig:attention}, we exclude the two inserted
 separators and find the highest-weight character per frame at
 each step. We plot the most frequent choice, breaking ties by
-earlier text position. A check requires the last reference frame
-and first target frame to select characters in their respective
-segments. The models use different frame rates (100 and 40~Hz).
+earlier text position. The close-ups show six characters and
+200~ms on each side of the boundary. We measure the switch
+relative to each model's first target frame (100~Hz for
+AlignDiT and 40~Hz for JointDub). The offset measures
+when the attention path first reaches the target text.
 
 \paragraph{Pooled attention.}
 For Figure~\ref{fig:attention_examples}, we average over 32
