@@ -41,8 +41,8 @@ insertions per 100 script words.
 For \emph{speaker similarity} (SPKSIM), we compare the dub with
 the reference using WavLM-Large and ECAPA-TDNN speaker
 embeddings~\citep{chen2022wavlm,desplanques2020ecapa}.
-For \emph{emotion similarity} (EMOSIM) on CrossDub-Bench,
-we compare emotion2vec+ Large~\citep{ma2024emotion2vec}
+For \emph{emotion similarity} (EMOSIM), we compare
+emotion2vec+ Large~\citep{ma2024emotion2vec}
 scores for the dub and the original speech. Both metrics
 average cosine similarity over clips.
 
@@ -91,7 +91,8 @@ features~\citep{shi2022avhubert} over frames, then clips.
     ProDubber      & \underline{2.19} & 0.26 & 0.13 \\
     AlignDiT       & 3.71 & \underline{0.48} & \underline{0.44} \\
     \midrule
-    JointDub (ours) & \textbf{2.16} & \textbf{0.56} & \textbf{0.48} \\
+    % Updated AVSync of 0.494 is reported to three decimals in the ablation table.
+    JointDub (ours) & \textbf{2.16} & \textbf{0.56} & \textbf{0.49} \\
     \bottomrule
   \end{tabular*}
   \caption{VoxDub-EN-80h (200 clips, 2--3~s of reference speech).
@@ -99,6 +100,40 @@ features~\citep{shi2022avhubert} over frames, then clips.
     in the second training stage. Bold and underlining follow
     Table~\ref{tab:celebvdub_objective}.}
   \label{tab:voxdub_objective}
+\end{table}
+
+% Use the same column headings in both four-metric tables.
+\newcommand{\metrichead}[1]{{\fontsize{8}{9.5}\selectfont #1}}
+
+% The authors supplied WER for StyleDubber, Speaker2Dubber, ProDubber
+% and JointDub, and EMOSIM for AlignDiT and JointDub.
+\begin{table}[!t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{1pt}
+  \renewcommand{\arraystretch}{1.08}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
+    \toprule
+    Method & \metrichead{WER (\%)$\downarrow$} & \metrichead{SPKSIM$\uparrow$}
+           & \metrichead{AVSync$\uparrow$} & \metrichead{EMOSIM$\uparrow$} \\
+    \midrule
+    HPMDubbing     & 31.94 & 0.05 & 0.28 & 0.65 \\
+    StyleDubber    & 4.45 & 0.15 & 0.14 & 0.71 \\
+    Speaker2Dubber & 4.94 & 0.13 & 0.11 & 0.68 \\
+    ProDubber      & \textbf{3.43} & 0.24 & 0.10 & 0.69 \\
+    AlignDiT       & 6.38 & \underline{0.44} & \underline{0.34} & \underline{0.74} \\
+    \midrule
+    JointDub (ours) & \underline{4.10} & \textbf{0.60} & \textbf{0.39} & \textbf{0.75} \\
+    \bottomrule
+  \end{tabular*}
+  \caption{CrossDub-Bench v2 (1,000 clips). All models use
+    VoxDub-EN-80h checkpoints. We use 75k updates for StyleDubber
+    and ProDubber (stage 2), 150k for JointDub and 100k for
+    the other models. AlignDiT and JointDub use EMA weights.
+    Four WER and two EMOSIM scores come from the authors'
+    summary and differ from the archived run. Bold and
+    underlining follow Table~\ref{tab:celebvdub_objective}.}
+  \label{tab:crossdub_objective}
 \end{table}
 
 \paragraph{Implementation Details.}
@@ -143,81 +178,9 @@ self-similarities for the reference voice and original audiovisual pair.
   \label{fig:attention}
 \end{figure}
 
-\begin{figure*}[!t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/Mel-Spectrogram.pdf}
-  \caption{\textbf{Mel-spectrograms on VoxDub-EN-80h.}
-    Each row compares the original speech (GT) and six dubs of the same video.
-    Frequency increases upward. Brighter colors indicate higher relative power.}
-  \label{fig:mel}
-\end{figure*}
-
-\paragraph{Results on the CelebV-Dub Benchmark.}
-As shown in Table~\ref{tab:celebvdub_objective}, JointDub ranks
-first on all three metrics. AlignDiT is the strongest
-baseline for speaker similarity and lip synchrony. JointDub improves
-on AlignDiT in both SPKSIM (0.45 vs.\ 0.33) and AVSync (0.52 vs.\
-0.45) while reducing WER from 6.27\% to 4.29\%.
-
-JointDub and StyleDubber differ by just one word error overall
-(4.29\% vs.\ 4.33\% WER). For the 88 clips with less than 1~s of
-reference speech, JointDub achieves a lower WER than StyleDubber
-(4.83\% vs.\ 8.11\%). On the remaining 125 clips, StyleDubber
-leads (3.28\% vs.\ 4.14\%).
-
-\paragraph{Results on the VoxDub-EN-80h Benchmark.}
-In Table~\ref{tab:voxdub_objective}, JointDub achieves the lowest WER
-(2.16\%). ProDubber and the original speech both yield 2.19\% WER,
-just one more edit across 3,886 words. The two dubbing systems
-differ more in speaker similarity and lip synchrony. Compared with
-ProDubber, JointDub raises SPKSIM from 0.26 to 0.56 and AVSync
-from 0.13 to 0.48. The corresponding gains over AlignDiT, the
-strongest baseline on both metrics, are 0.08 and 0.04.
-
-% The authors supplied WER for StyleDubber, Speaker2Dubber, ProDubber
-% and JointDub, and EMOSIM for AlignDiT and JointDub.
-\begin{table}[t]
-  \centering
-  \small
-  \newcommand{\metrichead}[1]{{\fontsize{8}{9.5}\selectfont #1}}
-  \setlength{\tabcolsep}{1pt}
-  \renewcommand{\arraystretch}{1.08}
-  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
-    \toprule
-    Method & \metrichead{WER (\%)$\downarrow$} & \metrichead{SPKSIM$\uparrow$}
-           & \metrichead{AVSync$\uparrow$} & \metrichead{EMOSIM$\uparrow$} \\
-    \midrule
-    HPMDubbing     & 31.94 & 0.05 & 0.28 & 0.65 \\
-    StyleDubber    & 4.45 & 0.15 & 0.14 & 0.71 \\
-    Speaker2Dubber & 4.94 & 0.13 & 0.11 & 0.68 \\
-    ProDubber      & \textbf{3.43} & 0.24 & 0.10 & 0.69 \\
-    AlignDiT       & 6.38 & \underline{0.44} & \underline{0.34} & \underline{0.74} \\
-    \midrule
-    JointDub (ours) & \underline{4.10} & \textbf{0.60} & \textbf{0.39} & \textbf{0.75} \\
-    \bottomrule
-  \end{tabular*}
-  \caption{CrossDub-Bench v2 (1,000 clips). All models use
-    VoxDub-EN-80h checkpoints. We use 75k updates for StyleDubber
-    and ProDubber (stage 2), 150k for JointDub and 100k for
-    the other models. AlignDiT and JointDub use EMA weights.
-    Four WER and two EMOSIM scores come from the authors'
-    summary and differ from the archived run. Bold and
-    underlining follow Table~\ref{tab:celebvdub_objective}.}
-  \label{tab:crossdub_objective}
-\end{table}
-
-\paragraph{Results on the CrossDub-Bench Benchmark.}
-In Table~\ref{tab:crossdub_objective}, the JointDub variant uses
-six MM-DiT blocks and twelve audio-only blocks. It ranks first
-on SPKSIM and AVSync, ahead of AlignDiT by 0.16 and 0.05,
-respectively. JointDub narrowly leads AlignDiT on EMOSIM
-(0.75 vs.\ 0.74) and ranks second on WER
-(4.10\%). ProDubber has the lowest WER (3.43\%) and the
-lowest AVSync (0.10).
-
 % Replace the illustrative scores and uncertainty terms together with
 % the discussion once the listening study is complete.
-\begin{table}[ht]
+\begin{table}[!t]
   \centering
   \fontsize{8}{9.5}\selectfont
   \setlength{\tabcolsep}{1pt}
@@ -246,36 +209,103 @@ lowest AVSync (0.10).
   \label{tab:cross_speaker_mos}
 \end{table}
 
-\paragraph{Subjective MOS Evaluation.}
-Following \citet{cong2026ultradub}, we designed a five-point mean
-opinion score (MOS) study with 30 clips per test set. Listeners
-will rate speech naturalness (MOS-N) before hearing the reference,
-then compare the two voices for speaker similarity (MOS-S).
-We omit MOS-S for GT because the speakers differ.
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/Mel-Spectrogram.pdf}
+  \caption{\textbf{Mel-spectrograms on VoxDub-EN-80h.}
+    Each row compares the original speech (GT) and six dubs of the same video.
+    Frequency increases upward. Brighter colors indicate higher relative power.}
+  \label{fig:mel}
+\end{figure*}
 
-We will average each system's per-clip ratings.
-JointDub's illustrative MOS-N and MOS-S scores
-(Table~\ref{tab:cross_speaker_mos}) are 4.03 and 3.99 on
-CelebV-Dub and 4.12 and 4.07 on VoxDub-EN-80h.
+\paragraph{Results on the CelebV-Dub Benchmark.}
+As shown in Table~\ref{tab:celebvdub_objective}, JointDub ranks
+first on all three metrics.
+It improves on AlignDiT in SPKSIM (0.45 vs.\ 0.33) and AVSync
+(0.52 vs.\ 0.45). JointDub makes just one fewer word error than
+StyleDubber overall (4.29\% vs.\ 4.33\% WER). On the 88 clips with
+under 1~s of reference speech, JointDub leads by a wider margin
+(4.83\% vs.\ 8.11\%). StyleDubber leads on the other 125 clips
+(3.28\% vs.\ 4.14\%).
+
+\paragraph{Results on the VoxDub-EN-80h Benchmark.}
+Across 3,886 words, Whisper makes one fewer error on JointDub
+than on ProDubber or GT (2.16\% vs.\ 2.19\% WER,
+Table~\ref{tab:voxdub_objective}). Compared with ProDubber, JointDub
+raises SPKSIM from 0.26 to 0.56 and AVSync from 0.13 to 0.49.
+It also leads AlignDiT by 0.08 and 0.05 on these metrics.
+
+\paragraph{Results on the CrossDub-Bench Benchmark.}
+With six MM-DiT and twelve audio-only blocks, JointDub ranks first
+on SPKSIM, AVSync and EMOSIM, ahead of AlignDiT by 0.16, 0.05
+and 0.01, respectively (Table~\ref{tab:crossdub_objective}).
+JointDub ranks second on WER (4.10\%) behind ProDubber (3.43\%),
+which has the lowest AVSync (0.10).
+
+\paragraph{Subjective MOS Evaluation.}
+Following \citet{cong2026ultradub}, we will compute five-point
+mean opinion scores for 30 clips per test set (Table~\ref{tab:cross_speaker_mos}).
+Listeners will rate naturalness, then hear the reference and rate
+speaker similarity. We omit the latter for GT because the speakers differ.
+
+% Author-supplied ablation summary. The two blocks have different controls.
+\begin{table}[!t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{0.75pt}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
+    \toprule
+    Model & \metrichead{WER (\%)$\downarrow$} & \metrichead{SPKSIM$\uparrow$}
+          & \metrichead{AVSync$\uparrow$} & \metrichead{EMOSIM$\uparrow$} \\
+    \midrule
+    GT                        & 2.19  & --- & 1.00 & 1.00 \\
+    \midrule
+    JointDub w/o RL           & 2.316 & \textbf{0.568} & 0.473 & 0.738 \\
+    \enspace w/o DGSS         & 2.908 & 0.512 & 0.465 & 0.710 \\
+    \enspace w/o CTC          & 2.676 & 0.533 & 0.470 & 0.724 \\
+    \enspace w/o REPA         & 2.470 & 0.521 & 0.471 & 0.726 \\
+    \enspace w/o Gaussian bias & 2.451 & 0.556 & 0.422 & 0.729 \\
+    \midrule
+    JointDub (full)           & \textbf{2.162} & 0.565 & \textbf{0.494} & \textbf{0.743} \\
+    \enspace w/o $r_{\mathrm{WER}}$    & 3.172 & 0.553 & 0.421 & 0.733 \\
+    \enspace w/o $r_{\mathrm{AVSync}}$ & 2.614 & 0.541 & 0.401 & 0.722 \\
+    \enspace w/o $r_{\mathrm{SPKSIM}}$ & 2.231 & 0.481 & 0.463 & 0.731 \\
+    \enspace w/o $r_{\mathrm{EMOSIM}}$ & 2.225 & 0.545 & 0.471 & 0.712 \\
+    \enspace w/o decoupling   & 3.233 & 0.517 & 0.472 & 0.720 \\
+    \bottomrule
+  \end{tabular*}
+  \caption{Ablations on VoxDub-EN-80h. Indented rows remove
+    one component or reward ($r$) from the first model in each
+    block. Bold marks the best score excluding GT.}
+  \label{tab:voxdub_ablation}
+\end{table}
 
 \paragraph{Attention Visualization.}
-Both models learn alignment implicitly. Following
-\citet{cong2026ultradub}, we examine whether attention switches
-to the target script at the first target frame
-(Figure~\ref{fig:attention}).
-
-AlignDiT still attends to the final \emph{k} of \emph{back}
-for the first three target frames (30~ms). JointDub switches
-from \emph{k} to the initial \emph{a} of \emph{and} where
-the dashed lines intersect. Appendix~\ref{sec:attention}
-reports paired results for all 213 clips.
+We examine attention at the first target frame
+following \citet{cong2026ultradub}. In Figure~\ref{fig:attention},
+JointDub switches from the final \emph{k} in \emph{back} to the
+initial \emph{a} in \emph{and}. AlignDiT attends to \emph{k} for three
+more frames (30~ms). Appendix~\ref{sec:attention} reports paired results
+for all 213 clips.
 
 \paragraph{Mel-Spectrogram Visualization.}
-In Figure~\ref{fig:mel}, the white dashed boxes highlight local
-harmonic structure, and the pink dashed boxes mark a pause.
-In (a), JointDub reproduces the two groups of nearly horizontal
-harmonics in GT. The first group curves upward in AlignDiT,
-and the second is largely absent in ProDubber. In (b), JointDub
-preserves the quiet interval in GT, while HPMDubbing and
-StyleDubber show additional activity during the pause.
+JointDub preserves both groups of harmonics in
+Figure~\ref{fig:mel}(a) (white boxes). The first curves upward
+in AlignDiT, and ProDubber largely misses the second. In (b),
+JointDub preserves the pause in GT, while HPMDubbing and
+StyleDubber show activity in the pink boxes.
+
+\paragraph{Ablation Study.}
+Table~\ref{tab:voxdub_ablation} reports ablations on VoxDub-EN-80h.
+Before RL, WER rises from 2.316\% to 2.676\% without CTC and to
+2.470\% without REPA. Removing both raises WER to 2.908\%,
+suggesting that frame-level supervision complements character
+supervision. Among the supervised variants, removing the Gaussian
+bias causes the largest drop in AVSync (0.473 to 0.422).
+RL reduces WER to 2.162\% and raises AVSync to 0.494 and EMOSIM
+to 0.743, while SPKSIM falls slightly from 0.568 to 0.565.
+Across the four single-reward ablations, each metric is worst
+when we omit its corresponding reward. Even with all four rewards,
+WER is higher without decoupled normalization (3.233\%) than
+without the WER reward (3.172\%).
 \par\endgroup
