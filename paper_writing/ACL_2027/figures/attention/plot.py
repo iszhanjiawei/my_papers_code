@@ -1,4 +1,4 @@
-"""Draw the ACL attention figure from the outputs of summarize.py."""
+"""Draw the ACL attention figure from the outputs of summarize.py and paths.py."""
 import argparse
 import json
 from pathlib import Path
@@ -8,14 +8,13 @@ import numpy as np
 
 mpl.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib import patheffects
 from matplotlib.colors import PowerNorm
 from matplotlib.ticker import FixedLocator, ScalarFormatter
 
 INK, GRAY, GRID = "#162F44", "#465F6F", "#DDE6EB"
 BLUE, TEAL = "#2C589A", "#00776F"
-WIDTH_MM = 160  # two ACL columns
-W = WIDTH_MM
+COLUMN_MM = 77  # Main text
+W = 160  # Appendix text width in mm
 mpl.rcParams.update({
     "font.family": "sans-serif", "font.sans-serif": ["DejaVu Sans"],
     "font.size": 7, "text.color": INK, "axes.labelcolor": INK,
@@ -51,69 +50,88 @@ def guides(ax, cut):
         draw(pos, lw=.7, ls=(0, (2.7, 2.1)), color="white")
 
 
-def word_boundary(data, stats):
-    """Full transcript and the adjoining words on the native frame grids."""
-    fig = plt.figure(figsize=(W/25.4, 100/25.4))
-    width = 68
-    cut = int(data["reference_chars"])
-    letters = str(data["boundary_text"])
-    assert letters == "havemark" and int(data["index"]) == stats["example"]
-    norm = PowerNorm(.5, vmin=0, vmax=25)
-    for j, (key, x, title) in enumerate([("aligndit", 10, "AlignDiT"), ("ours", 88, "JointDub")]):
-        a = data[key]
-        p, hz = (int(data[key + "_" + suffix]) for suffix in ("prefix", "hz"))
-        frames, chars = a.shape
-        np.testing.assert_allclose(a.sum(1), 1)
-        assert a.min() >= 0 and a.max() * 100 <= norm.vmax
-        # Each ring is a maximum over time for a single letter, computed
-        # before cropping. No monotonic path or smoothing is imposed.
-        peaks = a[:, cut:cut+4].argmax(0)
-        times = (peaks - p + .5) * 1000 / hz
-        np.testing.assert_allclose(times, stats["letter_peaks_ms"][key])
-        assert np.all(np.abs(times) < 500)
-        label(fig, x, 2.8, "ab"[j], 8.8, weight="bold")
-        label(fig, x+width/2, 2.8, title, 8.8, "center", "bold")
-        for pos, text in [(p/frames/2, "Reference"), ((1+p/frames)/2, "Target")]:
-            label(fig, x+pos*width, 7.2, text, 6.8, "center", color=GRAY)
-        ax = box(fig, x, 9.5, width, 31.5)
-        im = ax.imshow(100*a.T, origin="lower", interpolation="nearest", cmap="viridis",
-                       aspect="auto", norm=norm, extent=[-p/hz, (frames-p)/hz, 0, chars])
-        ax.set_xticks([-.5, 0, .5, 1, 1.5, 2], ["−0.5", "0", "0.5", "1", "1.5", "2"])
-        ticks = np.arange(10, chars, 10)
-        ax.set_yticks(ticks-.5, ticks)
-        ax.spines[["left", "bottom"]].set_visible(False)
-        guides(ax, cut)
-        if not j:
-            label(fig, 1.9, 25.25, "Character index", 7.1, "center", rotation=90)
-        label(fig, x, 51.7, "Target word   “mark”", 7.2, weight="bold")
-        label(fig, x+width, 51.7, f"{(times < 0).sum()} of 4 peaks before onset",
-              7.1, "right", color=GRAY)
-        ax = box(fig, x, 54.6, width, 27.5)
-        k = hz // 2
-        field = a[p-k:p+k, cut-4:cut+4]
-        ax.imshow(100*field.T, origin="lower", interpolation="nearest", cmap="viridis",
-                  aspect="auto", norm=norm, extent=[-500, 500, -4, 4])
-        ax.set_xticks([-400, -200, 0, 200, 400])
-        ax.set_yticks(np.arange(8)-3.5, list(letters))
-        ax.tick_params(axis="y", length=0, labelsize=7.6, pad=3)
-        ax.spines[["left", "bottom"]].set_visible(False)
-        for tick in ax.get_yticklabels()[4:]:
-            tick.set_weight("bold")
-            tick.set_color(INK)
-        guides(ax, 0)
-        ax.plot(times, np.arange(4)+.5, "o", mfc="none", mec="white", mew=1, ms=6.4,
-                path_effects=[patheffects.Stroke(linewidth=1.8, foreground=INK), patheffects.Normal()])
-        if not j:
-            label(fig, 1.9, 61.5, "Target", 6.6, "center", rotation=90)
-            label(fig, 1.9, 75.3, "Reference", 6.6, "center", rotation=90)
-    label(fig, 83, 46.9, "Time from target onset (s)", 7.2, "center")
-    label(fig, 83, 88.3, "Time from target onset (ms)", 7.2, "center")
-    label(fig, 10, 94.1, "○   Peak time of each target letter", 7.1)
-    label(fig, 106.5, 94.1, "Text attention per character (%)", 6.8, "right")
-    cb = fig.colorbar(im, cax=box(fig, 109.5, 92.5, 45.4, 2.0), orientation="horizontal",
-                      ticks=FixedLocator([0, 1, 4, 9, 16, 25]), format=ScalarFormatter())
-    cb.ax.tick_params(labelsize=6.6, pad=1.5, length=1.5)
-    cb.outline.set_visible(False)
+def path_figure(data):
+    """Two native time grids. Lower panels enlarge the same cells as above."""
+    from matplotlib.patches import Circle
+    from matplotlib.lines import Line2D
+
+    # Share labels so both paths stay legible in one ACL column.
+    span, height = 1562, 1315
+    fig = plt.figure(figsize=(COLUMN_MM/25.4, COLUMN_MM/25.4 * height/span))
+    unit = fig.get_figwidth()*72/span
+    serif = "STIXGeneral"
+
+    def axes(x, y, w, h):
+        return fig.add_axes([x/span, 1-(y+h)/height, w/span, h/height])
+
+    def text(x, y, value, size, **kwargs):
+        fig.text(x/span, 1-y/height, value, fontsize=unit*size, ha="center",
+                 va="center", **kwargs)
+
+    def stroke(xy, color):
+        x, y = np.array(xy).T
+        fig.add_artist(Line2D(x/span, 1-y/height, color=color, lw=unit*15,
+                              solid_capstyle="butt", solid_joinstyle="miter",
+                              transform=fig.transFigure))
+
+    text(773, 811, "Reference-to-target Boundary Details", 53, family=serif, color="#ee0000")
+    for model, title, x in [("aligndit", "AlignDiT", 162), ("ours", "JointDub (Ours)", 834)]:
+        cut = int(data[model + "_reference_chars"])
+        p, hz = (int(data[model+"_"+key]) for key in ("prefix", "hz"))
+        col, share = data[model+"_path"], data[model+"_share"]
+        n = data[model+"_weights"].shape[-1] - 2
+        assert col.shape == share.shape and np.all((share > 0) & (share <= 1))
+        pixels = np.zeros((n, len(col)))
+        pixels[col, np.arange(len(col))] = share
+        text(x+275, 43, title, 55, color="black")
+        for detail, (y, h) in enumerate([(86, 570), (849, 400)]):
+            ax = axes(x, y, 550, h)
+            if detail:
+                radius, half_tokens = hz // 2, 7
+                assert radius <= p <= len(col)-radius and half_tokens <= cut <= n-half_tokens
+                patch = pixels[cut-half_tokens:cut+half_tokens, p-radius:p+radius]
+                ax.set_xticks([])
+                ax.set_yticks([])
+                xx, yy = radius-.5, half_tokens-.5
+            else:
+                patch = pixels
+                ax.set_xticks(np.arange(0, len(col), 200 if hz == 100 else 40))
+                ax.set_yticks(np.arange(0, n, 30 if n > 100 else 20))
+                xx, yy = p-.5, cut-.5
+            im = ax.imshow(patch, aspect="auto", origin="lower", interpolation="nearest",
+                           cmap="viridis", vmin=0, vmax=1)
+            for draw, pos in [(ax.axvline, xx), (ax.axhline, yy)]:
+                draw(pos, color="white", lw=3.1*unit, ls=(0, (3.3, 2.1)))
+            for spine in ax.spines.values():
+                spine.set_visible(True)
+                spine.set_color("black")
+                spine.set_linewidth(2.6*unit)
+            ax.tick_params(color="black", labelcolor="black", length=8*unit, width=2.5*unit,
+                           pad=7*unit, labelsize=40*unit)
+            for tick in ax.get_xticklabels()+ax.get_yticklabels():
+                tick.set_family(serif)
+            ax.set_xlabel("Hidden Frame Index", fontsize=46*unit, family=serif,
+                          color="black", labelpad=(15 if detail else 5)*unit)
+            if model == "aligndit":
+                text(42, y+h/2, "Text Token Index", 46, color="black", family=serif, rotation=90)
+        # Test the two frames directly adjacent to the transition.
+        ok = col[p-1] < cut <= col[p]
+        center = (x+263, 1037)
+        fig.add_artist(Circle(np.array([center[0], height-center[1]]) * unit/72,
+                              94*unit/72, transform=fig.dpi_scale_trans, facecolor="none",
+                              edgecolor="white", lw=10*unit))
+        if ok:
+            stroke([(x+344,1139), (x+373,1168), (x+431,1110)], "#52d600")
+        else:
+            stroke([(x+357,1117), (x+424,1184)], "#ff0000")
+            stroke([(x+424,1117), (x+357,1184)], "#ff0000")
+    cb = fig.colorbar(im, cax=axes(1412, 86, 32, 1163), ticks=np.linspace(0,1,6),
+                      format="%.1f")
+    cb.ax.tick_params(labelsize=40*unit, colors="black", width=2.5*unit,
+                      length=9*unit, pad=8*unit)
+    cb.outline.set_visible(True)
+    cb.outline.set_edgecolor("black")
+    cb.outline.set_linewidth(2.6*unit)
     return fig
 
 
@@ -174,12 +192,12 @@ def main():
     args = parser.parse_args()
     stats = json.loads((args.source / "summary.json").read_text())
     assert stats["models"] == ["aligndit", "ours"] and stats["identical_wav"] == [213, 213]
-    with np.load(args.source / "example.npz") as data:
-        fig = word_boundary(data, stats)
+    with np.load(args.source / "paths.npz") as data:
+        fig = path_figure(data)
     args.out.mkdir(exist_ok=True, parents=True)
     fig.savefig(args.out / "Attention.pdf", dpi=600, metadata={"CreationDate": None})
     fig.savefig(args.out / "Attention.svg", dpi=600, metadata={"Date": None})
-    fig.savefig(args.out / "Attention.png", dpi=600)
+    fig.savefig(args.out / "Attention.png", dpi=1200)
     plt.close(fig)
     fig = additional_examples(args.source, stats, PowerNorm(.5, vmin=0, vmax=55))
     fig.savefig(args.out / "Attention-Examples.pdf", dpi=600, metadata={"CreationDate": None})

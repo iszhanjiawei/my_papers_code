@@ -2,7 +2,7 @@
 
 The two figures use the same cross-speaker test pairs and checkpoints as the
 CelebV-Dub comparison in the ACL manuscript. The model code and the recorded
-test outputs remain unchanged. The 213 pairs are the units of comparison.
+test outputs remain unchanged. Each aggregate comparison uses all 213 pairs.
 
 ## Redraw from the figure data
 
@@ -14,15 +14,46 @@ The paper used Python 3.10.12, NumPy 2.2.6 and Matplotlib 3.10.9.
 python plot.py source figure
 ```
 
-This writes PDF, editable SVG and 600 dpi PNG files for both figures. The
-paper uses the two PDFs at the ACL text width of 160 mm. Heatmaps use
-native frame times, nearest-neighbor rendering and a shared square-root
-scale across the models in each figure. The main panels span 0–25 percent,
-and the appendix panels span 0–55 percent. The close-ups cover the last
-word of the reference and the first word of the script within 500 ms of
-either side of the transition. Each ring marks the highest attention
-weight for that letter over the full clip, located at the frame center.
-The two systems have different frame rates, so the horizontal axis shows time.
+This produces PDFs, editable SVGs and PNG previews. The main figure
+is one ACL column wide (77 mm, PNG at 1200 dpi). The appendix figure
+spans 160 mm (PNG at 600 dpi). Both use nearest-neighbor rendering.
+
+## How to read the attention paths
+
+For each model we fix one head for all 213 clips. For each clip, average
+the native text weights over 32 steps. Find the peak text position in each
+frame, including the two separator positions. Multiply mean peak weight,
+the fraction of all text positions visited and squared positive Pearson
+correlation between frame and peak indices. The highest mean score across
+clips selects block 12, head 6 for AlignDiT and block 7, head 7 for JointDub
+(one-based). This choice does not use the reference boundaries and stays
+the same when any one clip is held out.
+
+For the path, exclude the two inserted separators, retain internal spaces
+and take each frame's highest-weight text character at every sampling step.
+Plot just the most frequent winner, resolving ties in favor of the earlier
+index. The linear 0–1 color scale shows its fraction of the 32 steps.
+Unplotted cells take the background color. This sparse view shows agreement
+among steps. The appendix heatmaps show pooled weights on a square-root
+scale of 0–55 percent. No temporal smoothing or alignment fitting is applied.
+
+The horizontal and vertical guides lie between the last reference and
+first target positions in text and time, respectively. Each lower panel
+shows the same data around that intersection, with seven characters and
+500 ms on either side. A check indicates that the two adjacent frames
+select characters from the corresponding transcripts. A cross indicates
+that this condition fails. These symbols concern only the local switch.
+
+We selected the following examples for the timing patterns they illustrate.
+All indices below are zero-based. Use the paired analysis in Appendix E
+for comparisons across clips.
+
+- AlignDiT, manifest row 61, has its first target frame at 180. Frames
+  167–174 select character 31 (*i*) and frames 175–179 select character
+  32 (*n*) in *into*. The switch is 13 frames early at 100 Hz.
+- JointDub, manifest row 124, switches from character 26 (the final *t*
+  of *first*) at frame 43 to character 27 (the initial *l* of *like*)
+  at frame 44, the first target frame at 40 Hz.
 
 ## Recompute from the original evaluation
 
@@ -38,6 +69,10 @@ Keep temporary and cache directories on persistent storage.
 python -u extract.py "$RUN" "$WORK/raw" aligndit
 python -u extract.py "$RUN" "$WORK/raw" ours
 python summarize.py "$WORK/raw" "$WORK/source" "$MANIFEST"
+python paths.py "$WORK/raw" "$WORK/source"
+python -u extract.py "$RUN" "$WORK/trace" aligndit --trace-head 12 6
+python -u extract.py "$RUN" "$WORK/trace" ours --trace-head 7 7
+python paths.py "$WORK/raw" "$WORK/source" --traces "$WORK/trace" --indices 61 124
 python plot.py "$WORK/source" "$WORK/figure"
 ```
 
@@ -75,11 +110,16 @@ Run Python with assertions enabled.
   seeds and shared references. The aggregate percentages are descriptive means.
 - `reference_share.npy` holds the reference share for 213 clips × 2 models
   × 8 consecutive 50 ms bins from −200 ms to +200 ms, in the same order.
-- `example.npz` contains the two maps for the transition from *have* to
-  *mark* at manifest index 82 (zero-based). We use this clip to illustrate
-  target letters peaking before the frame boundary in AlignDiT. The paired
-  counts over all clips and signed offsets for the four letters are in
-  `summary.json` under `first_target_pairs` and `letter_peaks_ms`.
+- `head_scores.csv` lists the mean selection score for every head.
+- `paths.npz` contains the illustrated heads, manifest indices, clip IDs,
+  frame and token boundaries, full per-step weights, per-step winners
+  (`top`), modal indices (`path`) and proportions (`share`). Only the raw
+  weight arrays include separator columns.
+- `top_tokens.npz` stores per-step winners for every clip with keys such
+  as `aligndit_061` and `ours_124`. `boundary.csv` gives modal indices and
+  proportions on the two frames adjacent to the boundary in each model.
+  The pooled temporal peak counts in `summary.json` answer a separate
+  question by maximizing over frames for a fixed character.
 - `p10.npz`, `p50.npz` and
   `p90.npz` contain the nearest observed ranks of the paired difference
   in `target_to_ref_200`. Each array is frames × characters. Prefix length

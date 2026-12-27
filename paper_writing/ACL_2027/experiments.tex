@@ -122,20 +122,6 @@ exponentially averaged weights and 32 Euler steps with a sway
 coefficient of $-1$. The guidance scale is 5 for text and reference
 speech jointly and 2 for video.
 
-% Queue the full-width comparison on the page with the attention discussion.
-\begin{figure*}[t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/Attention.pdf}
-  \caption{\textbf{Frame-to-text attention on CelebV-Dub.}
-    AlignDiT (a) and JointDub (b) receive the same clip.
-    Dashed lines mark the transition from reference to target in
-    time (vertical) and text (horizontal). The lower panels enlarge
-    the boundary between \emph{have} and \emph{mark}. Each circle
-    marks the frame with the highest attention weight for one
-    letter of \emph{mark}. All four maps share a square-root color scale.}
-  \label{fig:attention}
-\end{figure*}
-
 \subsection{Performance Evaluations}
 \label{subsec:quantitative_evaluation}
 
@@ -216,18 +202,26 @@ JointDub's illustrative MOS-N and MOS-S scores
 (Table~\ref{tab:cross_speaker_mos}) are 4.03 and 3.99 on
 CelebV-Dub and 4.12 and 4.07 on VoxDub-EN-80h.
 
-\subsubsection*{Attention Visualization}
-Both AlignDiT and JointDub learn alignment implicitly.
-Following \citet{cong2026ultradub}, we examine where the attention
-path crosses the boundary between the reference and the target.
-In Figure~\ref{fig:attention}, the reference ends with \emph{have}
-and the target script begins with \emph{mark}. In AlignDiT, attention
-to \emph{m}, \emph{a}, and \emph{r} peaks 295, 235, and 155~ms
-before the first target frame, respectively. Only \emph{k} peaks
-in the target segment. In JointDub, all four letters peak in order
-after the boundary, from 62.5 to 212.5~ms.
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/Attention.pdf}
+  \caption{\textbf{Frame-to-text attention on CelebV-Dub.}
+    Dashed lines separate reference and target frames (vertical)
+    and tokens (horizontal). Color shows the fraction of 32 steps
+    that select the displayed token. The close-ups ($\pm500$~ms)
+    show an early switch (cross) and a switch at the boundary (check).}
+  \label{fig:attention}
+\end{figure}
 
-Across the 213 CelebV-Dub clips, the first target character peaks
-in the reference segment in 33 clips for AlignDiT and 28 for
-JointDub. Appendix~\ref{sec:attention} examines both directions
-of cross-boundary attention and the role of word spaces.
+\subsubsection*{Attention Visualization}
+Both models learn alignment implicitly. Following
+\citet{cong2026ultradub}, we examine whether attention
+switches to the target script at the first target frame,
+where the dashed lines intersect in Figure~\ref{fig:attention}.
+
+In the left example, AlignDiT crosses the text boundary
+130~ms early. The last 13 reference frames attend to the
+\emph{i} and \emph{n} of \emph{into}. In the right example,
+JointDub switches from \emph{first} to \emph{like} at the
+intersection. Appendix~\ref{sec:attention} reports paired
+results for all 213 clips.

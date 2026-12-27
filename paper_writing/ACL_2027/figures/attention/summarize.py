@@ -157,11 +157,6 @@ def main():
         summary[key] = estimate(pairs(key), videos)
     for key in ("text_mass", "separator_mass", "text_mass_before", "text_mass_after", "internal_space_mass"):
         summary[key] = pairs(key).mean(0).tolist()
-    # Keep the illustrated transcript boundary fixed across reruns.
-    example = 82
-    reference, target = (inputs[example][key] for key in ("reference_text", "target_text"))
-    assert reference.endswith("have") and target.startswith("mark ")
-    summary.update(example=example, example_id=rows[example]["id"])
     early = pairs("first_target_in_ref").astype(bool)
     summary["first_target_pairs"] = {
         "neither": int((~early).all(1).sum()),
@@ -179,19 +174,8 @@ def main():
                 maps[method], _ = conditional(z["pooled"], int(z["ref_chars"]))
                 maps[method + "_prefix"] = z["prefix"]
                 maps[method + "_hz"] = z["hz"]
-        if index == example:
-            r = maps["reference_chars"]
-            maps["boundary_text"] = text[r-4:r+4]
-            summary["letter_peaks_ms"] = {}
-            for method in MODELS:
-                # Search the entire utterance for each of the four target letters.
-                peak = maps[method][:, r:r+4].argmax(0)
-                offset = peak + .5 - int(maps[method + "_prefix"])
-                times = offset * 1000 / int(maps[method + "_hz"])
-                summary["letter_peaks_ms"][method] = times.tolist()
         np.savez(args.out / name, **maps)
 
-    export_maps(example, "example.npz")
     shares = pairs("target_to_ref_200")
     gaps = shares[:, 1] - shares[:, 0]
     summary["percentiles"] = []

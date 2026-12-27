@@ -177,86 +177,79 @@ as many source videos as the VoxDub-EN-80h test set at a similar score.
   \centering
   \includegraphics[width=\textwidth]{figures/Attention-Examples.pdf}
   \caption{\textbf{Variation across CelebV-Dub clips.}
-    Percentages above each map give the share of text attention
-    assigned to the reference in the first 200~ms of the target.
-    We rank all 213 clips by the difference in percentage points
-    (JointDub minus AlignDiT) and show the nearest observations to
-    the 10th, 50th, and 90th percentiles. Dashed lines follow
-    Figure~\ref{fig:attention}. The six maps share a square-root
-    color scale spanning 0--55\%.}
+    We rank 213 clips by the difference (JointDub minus AlignDiT) in
+    the share of text attention assigned to the reference during the first
+    200~ms of the target. Columns show the clips nearest the 10th, 50th,
+    and 90th percentiles. Colors show pooled weights on a square-root scale.}
   \label{fig:attention_examples}
 \end{figure*}
 
-\paragraph{Attention maps.}
-We replay the 213 CelebV-Dub pairs in
-Table~\ref{tab:celebvdub_objective} with the exponentially averaged
-checkpoints at 100,000 updates for AlignDiT and 150,000 for JointDub.
-All 426 waveforms match the original outputs byte for byte.
-AlignDiT uses fused audiovisual queries over text keys. For JointDub,
-we take the text columns of the speech queries' joint attention
-after the softmax over speech, video, and text. The Gaussian bias in
-Equation~\eqref{eq:gaussian_window} applies only between speech and video.
+\paragraph{Head selection.}
+We replay the 213 pairs in Table~\ref{tab:celebvdub_objective}
+with the original EMA checkpoints (100,000 updates for AlignDiT,
+150,000 for JointDub). All 426 waveforms match byte for byte.
+We read AlignDiT's audiovisual-to-text attention and the text
+columns of JointDub's speech queries after the joint softmax.
 
-We average the attention weights in the fully conditioned branch
-over all 32 Euler steps, 12 heads, and the first 12 blocks.
-JointDub's remaining six blocks process speech alone.
-We discard the two spaces inserted between the transcripts, then
-normalize each frame's weights to sum to one over the remaining
-characters. The maps thus show how each model distributes its
-attention \emph{within text}. Before normalization, the retained
+For each head, we average weights across 32 fully conditioned
+steps and find the peak text position per frame. We multiply
+the mean peak weight by the fraction of text positions visited
+and $\max(0,r)^2$, where $r$ is the Pearson correlation of frame
+and peak indices. The highest mean score across clips selects
+block~12, head~6 for AlignDiT and block~7, head~7 for JointDub,
+counting from one. This criterion uses neither boundary.
+
+\paragraph{Attention paths.}
+For Figure~\ref{fig:attention}, we exclude the two inserted
+separators and find the highest-weight character per frame at
+each step. We plot the most frequent choice, breaking ties by
+earlier text position. A check requires the last reference frame
+and first target frame to select characters in their respective
+segments. The models use different frame rates (100 and 40~Hz).
+
+\paragraph{Pooled attention.}
+For Figure~\ref{fig:attention_examples}, we average over 32
+steps, 12 heads and blocks 1--12. JointDub's final six blocks
+process speech alone. We remove both separators and normalize
+each frame over the two transcripts. Before normalization, these
 characters receive 82.41\% of the attention in AlignDiT and
-20.43\% in JointDub, averaged over frames and then clips.
+20.43\% in JointDub, averaging first over frames and then clips.
 
 \paragraph{Boundary measurements.}
-Time zero marks the start of the first target frame. We measure
-peak times at frame centers. For each letter of \emph{mark} in
-Figure~\ref{fig:attention}, we locate the maximum over the entire
-clip before zooming in. The first target character peaks during
-the reference in 17 clips for AlignDiT alone, 12 for JointDub
-alone, and 16 for both. In the other 168 clips, it peaks in the
-target segment for both models.
-
-\paragraph{Attention in each direction.}
-For the first 200~ms of the target, we sum each frame's normalized
-weights over all reference characters. We average over frames
-(20 at 100~Hz for AlignDiT and 8 at 40~Hz for JointDub), then
-over clips with equal weight. The mean share is 55.34\% for
-AlignDiT and 33.73\% for JointDub. In the reverse direction,
-the last 200~ms of reference frames assign 39.35\% of their text
-attention to the target script in AlignDiT and 49.17\% in JointDub.
+We sum the weights on reference characters and average over
+the first 200~ms of the target (20 frames for AlignDiT and
+8 for JointDub), weighting clips equally. The mean share is
+55.34\% for AlignDiT and 33.73\% for JointDub. In the reverse
+direction, the final 200~ms of reference frames assign 39.35\%
+and 49.17\% of text attention to the target script, respectively.
 
 \paragraph{Word spaces.}
-At target onset, spaces in the reference transcript alone receive
-50.16\% of text attention in AlignDiT and 3.73\% in JointDub.
-Removing spaces from both transcripts and renormalizing each
-frame narrows the gap in the reference share to 35.39\% versus
-33.70\%. JointDub then assigns a smaller share in 108 of 213
-clips. The reverse shares are 34.58\% and 47.70\%, respectively.
-With all characters retained, the difference at target onset
-persists for a 100~ms window (55.99\% vs.\ 35.84\%) and when
-we include all 18 AlignDiT blocks over the original 200~ms
-(59.46\% vs.\ 33.73\%).
+At target onset, spaces in the reference alone receive 50.16\%
+of text attention in AlignDiT and 3.73\% in JointDub. Removing
+spaces from both transcripts and renormalizing each frame
+narrows the gap to 35.39\% versus 33.70\%. JointDub then assigns
+a smaller share in 108 of 213 clips. The reverse shares are
+34.58\% and 47.70\%. With spaces retained, the difference at
+target onset persists for a 100~ms window (55.99\% vs.\ 35.84\%)
+and with all 18 AlignDiT blocks (59.46\% vs.\ 33.73\%).
 
 \paragraph{Reference length.}
-Figure~\ref{fig:attention_examples} illustrates how the difference
-varies across clips. In (a) and (b), bright horizontal bands in
-AlignDiT coincide with spaces in the reference. In (c), the
-reference consists of a single word, \emph{to}. Both bright bands
-fall on spaces in the target script, and AlignDiT assigns less
-attention to the reference than JointDub does.
-
-This reversal occurs in all 29 clips with one-word references
-(4.71\% for AlignDiT vs.\ 20.65\% for JointDub). With multiword
-references, the mean share falls from 63.31\% in AlignDiT to
-35.79\% in JointDub. JointDub assigns a smaller share in 182
-of these 184 clips. One-word references are also shorter
-(median 0.41~s vs.\ 1.32~s), so this comparison cannot separate
-the effects of spacing and duration.
+In Figure~\ref{fig:attention_examples}(a,b), bright horizontal
+bands in AlignDiT coincide with spaces in the reference. In (c),
+the reference is a single word, \emph{to}. Both bands fall on
+target spaces. AlignDiT assigns less attention to the reference
+in all 29 clips with one-word references (4.71\% vs.\ 20.65\%).
+For multiword references, the mean falls from 63.31\% in AlignDiT
+to 35.79\% in JointDub, with a decrease in 182 of 184 clips.
+Reference durations also differ (medians of 0.41 and 1.32~s),
+so this comparison cannot isolate the effect of spacing.
 
 \paragraph{Character peaks.}
-For each clip, we calculate the fraction of non-space target
-characters whose attention peaks during the reference.
-The mean fraction is 0.80\% for AlignDiT and 0.92\% for JointDub.
-The difference at the first character does not extend to the
-script as a whole. Attention alone cannot establish whether
-cross-modal interference causes a word error.
+We also locate each target character's peak over time in the
+pooled maps. The first character peaks during the reference
+in 17 clips for AlignDiT alone, 12 for JointDub alone and 16
+for both. In 168 clips neither model shows this pattern.
+Across all non-space target characters, the mean per-clip
+fraction peaking during the reference is 0.80\% for AlignDiT
+and 0.92\% for JointDub. Attention alone cannot establish
+whether cross-modal interference causes a word error.
