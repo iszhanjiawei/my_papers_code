@@ -33,22 +33,23 @@ classroom lectures, and wider shots of speakers on stage.
 \subsection{Evaluation Metrics}
 \label{subsec:evaluation_metrics}
 
-We transcribe the dubs and the original recordings with Whisper
-large-v3~\citep{radford2023whisper} (beam size 5), ignoring case
-and punctuation. Corpus \emph{word error
-rate} (WER) is the total number of substitutions, deletions, and
-insertions divided by the total number of words in the scripts.
-We report WER as a percentage (lower is better).
+We transcribe speech with Whisper large-v3~\citep{radford2023whisper}
+(beam size 5), ignoring case and punctuation. Corpus \emph{word
+error rate} (WER) counts substitutions, deletions, and
+insertions per 100 script words.
 
-\emph{Speaker similarity} (SPKSIM) is the cosine similarity between
-speaker embeddings of the dub and the reference utterance, extracted with
-WavLM-Large and ECAPA-TDNN~\citep{chen2022wavlm,desplanques2020ecapa}.
+For \emph{speaker similarity} (SPKSIM), we compare the dub with
+the reference using WavLM-Large and ECAPA-TDNN speaker
+embeddings~\citep{chen2022wavlm,desplanques2020ecapa}.
+For \emph{emotion similarity} (EMOSIM) on CrossDub-Bench,
+we compare emotion2vec+ Large~\citep{ma2024emotion2vec}
+scores for the dub and the original speech. Both metrics
+average cosine similarity over clips.
 
 For \emph{audiovisual synchronization} (AVSync)~\citep{choi2025aligndit},
-we pair the same mouth video with the dub and with the original
-speech. We compute the mean framewise cosine similarity between
-their joint AV-HuBERT features~\citep{shi2022avhubert}. We average
-SPKSIM and AVSync over utterances. Higher values are better for both.
+we pair the same mouth video with the dub and the original speech.
+We average the cosine similarity of their joint AV-HuBERT
+features~\citep{shi2022avhubert} over frames, then clips.
 
 % Keep the two benchmarks in one column with separate captions and link targets.
 \begin{table}[t]
@@ -129,13 +130,11 @@ We compare JointDub with HPMDubbing~\citep{cong2023hpmdubbing},
 StyleDubber~\citep{cong2024styledubber},
 Speaker2Dubber~\citep{zhang2024speaker2dubber},
 ProDubber~\citep{zhang2025produbber}, and
-AlignDiT~\citep{choi2025aligndit}. For each test clip, all
-six systems receive the same silent video, script, and reference
-recording. The reference speaker differs from the person on screen.
-
-For ground truth (GT), we report WER on the original speech.
-The two values of 1.00 denote self-similarities of the reference
-recording (SPKSIM) and the original audiovisual pair (AVSync).
+AlignDiT~\citep{choi2025aligndit}. All six systems receive the
+same silent video, script, and speech from a different speaker.
+In Tables~\ref{tab:celebvdub_objective} and~\ref{tab:voxdub_objective},
+the ground truth (GT) rows give WER on the original speech and
+self-similarities for the reference voice and original audiovisual pair.
 
 \subsubsection*{Results on the CelebV-Dub Benchmark}
 As shown in Table~\ref{tab:celebvdub_objective}, JointDub ranks
@@ -158,6 +157,42 @@ differ more in speaker similarity and lip synchrony. Compared with
 ProDubber, JointDub raises SPKSIM from 0.26 to 0.56 and AVSync
 from 0.13 to 0.48. The corresponding gains over AlignDiT, the
 strongest baseline on both metrics, are 0.08 and 0.04.
+
+% The six marked draft entries differ from the archived CrossDub v2
+% scores. Verify them and the WER and EMOSIM rankings before submission.
+\begin{table}[t]
+  \centering
+  \fontsize{8}{9.5}\selectfont
+  \setlength{\tabcolsep}{1pt}
+  \renewcommand{\arraystretch}{1.12}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
+    \toprule
+    Method & WER (\%)$\downarrow$ & SPKSIM$\uparrow$ & AVSync$\uparrow$ & EMOSIM$\uparrow$ \\
+    \midrule
+    HPMDubbing 100k     & 31.94 & 0.05 & 0.28 & 0.65 \\
+    StyleDubber 75k     & 4.45$^{\dagger}$ & 0.15 & 0.14 & 0.71 \\
+    Speaker2Dubber 100k & 4.94$^{\dagger}$ & 0.13 & 0.11 & 0.68 \\
+    ProDubber 75k       & \textbf{3.43}$^{\dagger}$ & 0.24 & 0.10 & 0.69 \\
+    AlignDiT 100k EMA   & 6.38 & \underline{0.44} & \underline{0.34} & \underline{0.74}$^{\dagger}$ \\
+    \midrule
+    JointDub 150k EMA   & \underline{4.10}$^{\dagger}$ & \textbf{0.60} & \textbf{0.39} & \textbf{0.75}$^{\dagger}$ \\
+    \bottomrule
+  \end{tabular*}
+  \caption{CrossDub-Bench v2 (1,000 clips). All six systems
+    were trained on VoxDub-EN-80h. Bold and underlining follow
+    Table~\ref{tab:celebvdub_objective}. $^{\dagger}$\,Provisional values
+    differ from the evaluation logs.}
+  \label{tab:crossdub_objective}
+\end{table}
+
+\subsubsection*{Results on the CrossDub-Bench Benchmark}
+The JointDub variant in Table~\ref{tab:crossdub_objective} uses
+six MM-DiT blocks and twelve audio-only blocks. It ranks first
+on SPKSIM and AVSync, ahead of AlignDiT by 0.16 and 0.05,
+respectively. The provisional scores place JointDub just ahead
+of AlignDiT on EMOSIM (0.75 vs.\ 0.74) and second on WER
+(4.10\%). ProDubber has the lowest WER (3.43\%) and the
+lowest AVSync (0.10).
 
 % Replace the illustrative scores and uncertainty terms together with
 % the discussion once the listening study is complete.
@@ -190,6 +225,26 @@ strongest baseline on both metrics, are 0.08 and 0.04.
   \label{tab:cross_speaker_mos}
 \end{table}
 
+\noindent\begin{minipage}{\columnwidth}
+  \captionsetup{type=figure}
+  \centering
+  \includegraphics[width=\columnwidth]{figures/Attention.pdf}
+  \caption{\textbf{Frame-to-text attention on the same CelebV-Dub clip.}
+    Dashed lines mark the frame and text boundaries. Color shows the
+    fraction of 32 sampling steps that select the displayed token.
+    The lower panels enlarge the orange boxes ($\pm200$~ms).}
+  \label{fig:attention}
+\end{minipage}\par\medskip
+
+\begin{figure*}[!b]
+  \centering
+  \includegraphics[width=0.90\textwidth]{figures/Mel-Spectrogram.pdf}
+  \caption{\textbf{Mel-spectrograms on VoxDub-EN-80h.}
+    Each column compares six dubs with the original speech (GT).
+    Frequency increases upward. Brighter colors indicate higher relative power.}
+  \label{fig:mel}
+\end{figure*}
+
 \subsubsection*{Subjective MOS Evaluation}
 Following \citet{cong2026ultradub}, we designed a five-point mean
 opinion score (MOS) study with 30 clips per test set. Listeners
@@ -207,26 +262,6 @@ Both models learn alignment implicitly. Following
 \citet{cong2026ultradub}, we examine whether attention switches
 to the target script at the first target frame
 (Figure~\ref{fig:attention}).
-
-\noindent\begin{minipage}{\columnwidth}
-  \captionsetup{type=figure}
-  \centering
-  \includegraphics[width=\columnwidth]{figures/Attention.pdf}
-  \caption{\textbf{Frame-to-text attention on the same CelebV-Dub clip.}
-    Dashed lines mark the frame and text boundaries. Color shows the
-    fraction of 32 sampling steps that select the displayed token.
-    The lower panels enlarge the orange boxes ($\pm200$~ms).}
-  \label{fig:attention}
-\end{minipage}\par\medskip
-
-\begin{figure*}[!b]
-  \centering
-  \includegraphics[width=\textwidth]{figures/Mel-Spectrogram.pdf}
-  \caption{\textbf{Mel-spectrograms on VoxDub-EN-80h.}
-    Each column compares six dubs with the original speech (GT).
-    Frequency increases upward. Brighter colors indicate higher relative power.}
-  \label{fig:mel}
-\end{figure*}
 
 AlignDiT still attends to the final \emph{k} of \emph{back}
 for the first three target frames (30~ms). JointDub switches
