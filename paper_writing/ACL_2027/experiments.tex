@@ -16,8 +16,7 @@
 We train and evaluate models separately on CelebV-Dub and VoxDub-EN-80h.
 We reserve CrossDub-Bench (Section~\ref{sec:crossdub}) for evaluation only.
 
-\evalheading{CelebV-Dub}
-This dataset draws expressive English dialogue from vlogs, dramas,
+CelebV-Dub contains expressive English dialogue from vlogs, dramas,
 and films in CelebV-HQ and CelebV-Text~\citep{sungbin2025voicecraftdub}.
 After preprocessing, we retained 79,613 training utterances (91.1 hours)
 from 8,192 videos. The original test split contains 213 clips from
@@ -25,9 +24,9 @@ from 8,192 videos. The original test split contains 213 clips from
 conversational exchanges to step-by-step explanations in cooking
 and video editing tutorials.
 
-\evalheading{VoxDub-EN-80h}
-We used the English segment annotations from VoxDub~\citep{wang2026voxdub}
-to extract clips from YouTube videos. We separated vocals and checked
+VoxDub-EN-80h consists of clips we extracted from YouTube videos
+using the English segment annotations in VoxDub~\citep{wang2026voxdub}.
+We separated vocals and checked
 audio quality and transcript accuracy. The training split contains
 51,994 utterances (80 hours) from 1,456 videos. We reserved 345
 additional utterances for validation.
