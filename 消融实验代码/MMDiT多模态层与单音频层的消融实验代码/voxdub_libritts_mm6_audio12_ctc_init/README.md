@@ -1,4 +1,4 @@
-# VoxDub 80h 深度消融 · 6 层多模态 + 12 层纯音频
+# VoxDub 80h · 6 层多模态 + 12 层纯音频 · LibriTTS CTC 初始化
 
 本目录是独立的 VoxDub 实验副本。训练使用本地 `src` 中的模型、加载器和独立的 [VoxDub 配置](src/aligndit/config/finetune_voxdub_repa.yaml)。下方上游说明以及目录里早期的 CelebV-Dub 训练和评测记录仅用于追溯。
 
@@ -6,7 +6,7 @@
 
 主干共 18 层。第 1 至 6 层执行音频、视频、文本联合注意力，第 7 至 18 层只更新音频并注入 CAM++ 条件。CTC 读取第 4、7 层，REPA 读取第 5 层。文中层号从 1 开始，[配置与校验](src/aligndit/model/depth_allocation.py)从 0 开始。
 
-预训练模型为原始 12+6 的 LibriTTS 50k EMA。迁移保留全部 18 层音频路径，严格排除第 7 至 12 层中缺省的文本和视频分支，共 192 个张量。迁移 610 个张量时按词表重排其中 5 个，另有 6 个 REPA 投影头张量独立初始化。具体清单见权重目录的 `parent_migration.json`。推理时保留同目录的 `speaker_training_contract.json`，加载器会检查层数和监督位置。
+相较同级的 `voxdub_libritts_mm6_audio12`，本实验只更换初始化权重。使用 `voxdub_libritts_mm6_audio12_ctc_pretrain` 训练完成的 `${ROOT_PREFIX}/zjw524/projects/data/ckpts/LibriTTS_mm6_audio12_ctc7_12_50k/model_00050000.pt` 中的 EMA。两边主干均为 6+12 层。按投影头序号载入两路 CTC 权重，预训练第 7、12 层分别对应 VoxDub 第 4、7 层。全部 610 个张量参与迁移，其中 5 个按下游词表重排，另有 6 个 REPA 投影头张量独立初始化。具体清单见权重目录的 `parent_migration.json`。推理时保留同目录的 `speaker_training_contract.json`，加载器会检查层数和监督位置。
 
 ## 单卡自检
 
@@ -42,7 +42,7 @@ echo "$!" > logs/train_voxdub_150k_last5k.pid
 - 从 LibriTTS 第 50,000 步 EMA 初始化，保留原有 159 字符映射。VoxDub 的更新计数从 0 开始。四卡 BF16，每卡 3,600 帧，最多 32 条，种子 666。
 - 峰值学习率 5e-5，预热 20,000 步，原有 200 轮学习率计划，每轮 841 次更新。REPA 系数 0.1，前 10,000 步 CTC 系数为 0，之后线性升至 30,000 步时的 0.03。
 - 每 5,000 步更新 `ckpts.save_dir/model_last.pt`，先写完同目录临时文件再替换。到 150,000 步额外保存唯一的编号权重 `model_150000.pt` 并停止。中断后重新执行同一启动命令，会从最近一次成功保存的模型、EMA、优化器、学习率调度器和步数继续。使用 `PYTHONPATH=src /zjw524/ENTER/envs/aligndit/bin/python scripts/check_voxdub_saves.py` 可在 CPU 上测试保存和恢复。
-- 训练日志位于 `logs/train_voxdub_150k_last5k.log`。TensorBoard 的 PID、端口和日志根目录记录在 `logs/tensorboard_voxdub_repa.json`，本次实验名包含 `mm6_audio12`，损失事件位于本目录的 `runs/`。
+- 训练日志位于 `logs/train_voxdub_150k_last5k.log`。TensorBoard 的 PID、端口和日志根目录记录在 `logs/tensorboard_voxdub_repa.json`，损失事件位于本目录的 `runs/VoxDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_ctc50k_repa_wavlm_base_plus_semantic_vae_40hz_VoxDub80h_char/`。权重保存在 `${ROOT_PREFIX}/zjw524/projects/data/ckpts/VoxDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_ctc50k_repa_wavlm_base_plus_40hz_last5k/`。
 
 ---
 

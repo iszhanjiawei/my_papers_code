@@ -51,8 +51,11 @@ class SmokeTrainer(entry.SemanticVaeFixedBandTrainer):
         assert not torch.equal(initial, backbone.proj_out.weight)
         directory = Path(self.checkpoint_path)
         migration = json.loads((directory / "parent_migration.json").read_text())
-        assert migration["ignored_source_key_count"] == 32 * (12 - MM_LAYERS)
-        assert migration["loaded_key_count"] == 802 - migration["ignored_source_key_count"]
+        assert migration["ignored_source_key_count"] == 0
+        assert migration["loaded_key_count"] == migration["source_key_count"] == 610
+        assert migration["ctc_weights_pretrained"] and migration["source_ctc_lambda"] == 0.03
+        assert migration["depth_allocation"]["parent_ctc_indices_zero_based"] == [6, 11]
+        assert migration["depth_allocation"]["ctc_indices_zero_based"] == [3, 6]
         assert migration["new_target_key_count"] == 6 and len(migration["row_remappings"]) == 5
         checkpoint = directory / "model_last.pt"
         # This file lives only inside the unique smoke directory. Keep the report, not a multi-GB test checkpoint.

@@ -2,8 +2,8 @@
 
 The LibriTTS vocabulary extends the original CelebVDub vocabulary. Transfer
 embedding and CTC rows by their meanings; never change the downstream vocabulary.
-Retain every audio block by absolute index. The earlier audio-only boundary
-removes only text and video branches. Only the six REPA tensors are new.
+The 6+12 backbones match. Transfer both CTC heads by projector index while
+keeping VoxDub's own tap locations. Only the six REPA tensors are new.
 """
 
 from __future__ import annotations
@@ -18,11 +18,11 @@ from aligndit.model.depth_allocation import CTC_INDICES, MM_LAYERS, REPA_LAYER
 from aligndit.model.semantic_vae_direct_migration import sha256_file
 
 
-PARENT_SHA256 = "4ee7dd9e1377728a042e75ebbbe70c2a12cd830c9b078afe13ebca289d03503c"
-PARENT_SIZE = 5048750348
+PARENT_SHA256 = "b63bda0eca107ebf0e2380e736cc9b032d5f8bfca6daa0c37a00ebc42466bea7"
+PARENT_SIZE = 3916727844
 PARENT_UPDATE = 50000
-PARENT_MM_LAYERS = 12
-PARENT_CONTRACT_SHA256 = "88e16bfe6a0c393bd4236e70a1bebd824713cc00c06bbb709e3a530d433f236f"
+PARENT_CTC_INDICES = (6, 11)
+PARENT_CONTRACT_SHA256 = "25cf0a2fffd7bad0d005d75152b4bad8edcf69ffa85bc8f67a6bc6a91fa3e150"
 TARGET_VOCAB_SHA256 = "225df7792c4ade59e3de39789b36fdf735e1b30ed96b4456d2d27df0d86a875d"
 SOURCE_VOCAB_SHA256 = "7032586c60c7d17d17e0d580f8cdb05b5652326e43a287f405367dcacfc74ac0"
 # Reconstructed from all 149,736 normalized LibriTTS-460 transcripts and checked
@@ -44,22 +44,6 @@ REPA_PROJECTOR_SHAPES = {
     "transformer.repa_projector.4.weight": (768, 2048),
     "transformer.repa_projector.4.bias": (768,),
 }
-
-# Pin individual names, so an unexpected deletion cannot slip through a
-# broad prefix filter or a check based only on the number of tensors.
-_BRANCH_SUFFIXES = (
-    "attn.k_norm.weight", "attn.q_norm.weight",
-    "attn.to_q.weight", "attn.to_q.bias", "attn.to_k.weight", "attn.to_k.bias",
-    "attn.to_v.weight", "attn.to_v.bias", "attn.to_out.0.weight", "attn.to_out.0.bias",
-    "attn_norm.linear.weight", "attn_norm.linear.bias",
-    "ff.ff.0.0.weight", "ff.ff.0.0.bias", "ff.ff.2.weight", "ff.ff.2.bias",
-)
-REMOVED_BRANCH_KEYS = frozenset(
-    f"transformer.transformer_blocks.{index}.{stream}_{suffix}"
-    for index in range(MM_LAYERS, PARENT_MM_LAYERS)
-    for stream in ("t", "v")
-    for suffix in _BRANCH_SUFFIXES
-)
 
 
 def _plain(config):
@@ -146,17 +130,14 @@ def _validate_transfer_contract(source, config):
         "dim": 768, "depth": 18, "heads": 12, "ff_mult": 2, "text_dim": 512,
         "qk_norm": "rms_norm", "conv_layers": 4, "pe_attn_head": 1,
         "attn_mask_enabled": True, "use_conformer": True,
-        "layer_indices_ctc": [6, 12], "ctc_sampling_ratios": [1, 1],
-        "n_mm_layers": 12, "n_text_layers": 12, "prompt_isolated_ca": False,
+        "layer_indices_ctc": list(PARENT_CTC_INDICES), "ctc_sampling_ratios": [1, 1],
+        "n_mm_layers": MM_LAYERS, "n_text_layers": MM_LAYERS, "prompt_isolated_ca": False,
         "audio_video_ratio": 1, "video_dim": 1024, "video_rope_scaled": False,
-        "text_joint_attention": True, "speaker_dim": 192, "speaker_condition_start_layer": 12,
+        "text_joint_attention": True, "speaker_dim": 192, "speaker_condition_start_layer": MM_LAYERS,
     }
-    target_required = {
-        **required,
-        "n_mm_layers": MM_LAYERS, "n_text_layers": MM_LAYERS,
-        "layer_indices_ctc": list(CTC_INDICES), "speaker_condition_start_layer": MM_LAYERS,
-        "repa_layer": REPA_LAYER,
-    }
+    if src.get("ctc_lambda") != 0.03:
+        raise ValueError("Expected the LibriTTS parent trained with both CTC heads")
+    target_required = {**required, "layer_indices_ctc": list(CTC_INDICES), "repa_layer": REPA_LAYER}
     for key, value in required.items():
         if src["arch"].get(key) != value:
             raise ValueError(f"LibriTTS parent architecture mismatch: {key}")
@@ -168,7 +149,7 @@ def _validate_transfer_contract(source, config):
         if src["arch"].get(key, default) != default or dst["arch"].get(key, default) != default:
             raise ValueError(f"LibriTTS transfer architecture mismatch: {key}")
     if src["arch"].get("text_audio_only") is not True or dst["arch"].get("text_audio_only", False) is not False:
-        raise ValueError("Expected explicit LibriTTS AT-to-CelebVDub AVT initialization")
+        raise ValueError("Expected explicit LibriTTS AT-to-VoxDub AVT initialization")
     if src["arch"].get("text_mask_padding") is not True or dst["arch"].get("text_mask_padding") is not False:
         raise ValueError("The original downstream text_mask_padding=False must be retained")
     if src["arch"].get("temporal_band_enabled") is not False:
@@ -227,10 +208,10 @@ def _validate_model(model, config):
 def validate_repa_transfer_keys(source, target) -> list[str]:
     """Check both directions of the exact key difference before copying any weights."""
     new_keys = set(REPA_PROJECTOR_SHAPES)
-    if len(source) != 802 or new_keys.intersection(source):
-        raise ValueError("LibriTTS parent must contain its original 802 tensors without a REPA projector")
-    if set(source) - set(target) != REMOVED_BRANCH_KEYS:
-        raise ValueError("Only the specified text and video branches of converted blocks may be removed")
+    if len(source) != 610 or new_keys.intersection(source):
+        raise ValueError("LibriTTS parent must contain 610 tensors without a REPA projector")
+    if set(source) - set(target):
+        raise ValueError("All LibriTTS 6+12 parent tensors must transfer to VoxDub")
     if set(target) - set(source) != new_keys:
         raise ValueError("Only the six REPA projector tensors may be new")
     for key, shape in REPA_PROJECTOR_SHAPES.items():
@@ -301,10 +282,11 @@ def load_libritts_ema_into_model(model, checkpoint_path, model_cfg, *, verify_ch
     return {
         "initialization": "LibriTTS EMA with all 18 audio blocks, retained AVT branches and a fresh REPA projector",
         "depth_allocation": {
-            "parent_mm_layers": PARENT_MM_LAYERS,
+            "parent_mm_layers": contract["model"]["arch"]["n_mm_layers"],
+            "parent_ctc_indices_zero_based": list(PARENT_CTC_INDICES),
             "n_mm_layers": MM_LAYERS,
             "n_audio_only_layers": 18 - MM_LAYERS,
-            "converted_blocks_zero_based": list(range(MM_LAYERS, PARENT_MM_LAYERS)),
+            "converted_blocks_zero_based": [],
             "speaker_start_zero_based": MM_LAYERS,
             "ctc_indices_zero_based": list(CTC_INDICES),
             "repa_layer_zero_based": REPA_LAYER,
@@ -314,9 +296,9 @@ def load_libritts_ema_into_model(model, checkpoint_path, model_cfg, *, verify_ch
         "parent_update": PARENT_UPDATE, "parent_ema_step": PARENT_UPDATE,
         "source_key_count": len(source), "target_key_count": len(target), "loaded_key_count": len(loaded),
         "shape_identical_key_count": len(loaded) - len(remapped),
-        "ignored_source_keys": sorted(REMOVED_BRANCH_KEYS),
-        "ignored_source_key_count": len(REMOVED_BRANCH_KEYS),
-        "ignored_source_numel": sum(source[key].numel() for key in REMOVED_BRANCH_KEYS),
+        "ignored_source_keys": [],
+        "ignored_source_key_count": 0,
+        "ignored_source_numel": 0,
         "new_target_keys": new_keys,
         "new_target_key_count": len(new_keys),
         "new_target_shapes": {key: list(target[key].shape) for key in new_keys},
@@ -328,10 +310,10 @@ def load_libritts_ema_into_model(model, checkpoint_path, model_cfg, *, verify_ch
         "source_text_audio_only": True, "target_text_audio_only": False,
         "intentional_runtime_changes": ["AT to AVT", "restore original fixed-13 soft Gaussian prior",
                                         "retain downstream text_mask_padding=False and checkpoint_activations=False",
-                                        f"use {MM_LAYERS} joint blocks followed by {18 - MM_LAYERS} speaker-conditioned blocks",
+                                        f"reuse CTC heads in order from indices {PARENT_CTC_INDICES} at indices {CTC_INDICES}",
                                         f"apply WavLM-Base+ REPA with lambda 0.1 at zero-based index {REPA_LAYER}"],
         "source_ctc_lambda": contract["model"]["ctc_lambda"],
-        "visual_weights_pretrained": False, "ctc_weights_pretrained": False,
+        "visual_weights_pretrained": False, "ctc_weights_pretrained": True,
         "speaker_weights_pretrained": True, "optimizer_restored": False, "downstream_initial_update": 0,
         "ema_policy": "Carry parent EMA step 50000, matching the original fixed-13 initialization policy",
         "function_preserving": False,

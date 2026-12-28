@@ -42,7 +42,7 @@ optim:
   bnb_optimizer: false
   run_until_update: 150000
 model:
-  name: VoxDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus
+  name: VoxDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_ctc50k_repa_wavlm_base_plus
   tokenizer: char
   tokenizer_path: null
   backbone: DiT_VT_MMDiT
@@ -96,17 +96,17 @@ model:
 ema:
   beta: 0.999
 ckpts:
-  pretrained_path: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/alignDiT_idea6/libriSpeech_LibriTTS_pretrained_models/model_00050000.pt
-  expected_parent_sha256: 4ee7dd9e1377728a042e75ebbbe70c2a12cd830c9b078afe13ebca289d03503c
-  expected_parent_size: 5048750348
+  pretrained_path: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/LibriTTS_mm6_audio12_ctc7_12_50k/model_00050000.pt
+  expected_parent_sha256: b63bda0eca107ebf0e2380e736cc9b032d5f8bfca6daa0c37a00ebc42466bea7
+  expected_parent_size: 3916727844
   expected_parent_update: 50000
   parent_contract_path: null
-  expected_parent_contract_sha256: 88e16bfe6a0c393bd4236e70a1bebd824713cc00c06bbb709e3a530d433f236f
+  expected_parent_contract_sha256: 25cf0a2fffd7bad0d005d75152b4bad8edcf69ffa85bc8f67a6bc6a91fa3e150
   logger: tensorboard
   log_samples: false
   save_per_updates: 150000
   keep_last_n_checkpoints: -1
   last_per_updates: 5000
-  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/VoxDub_mm6_audio12_avt_joint_fixed_band_window13_av_va_libritts_repa_wavlm_base_plus_40hz_last5k
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/${model.name}_40hz_last5k
   initialization_mode: libritts_text_audio
 seed: 666
