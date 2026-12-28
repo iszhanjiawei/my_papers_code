@@ -92,7 +92,8 @@ class AWMSource:
         validate_cross_pair(target, reference, pair)
         # CAM++ mirrors the logical {split}/{video}/{segment} key. Media uses
         # a separate media/{split}/audio/{video}/{segment} layout.
-        speaker = load_speaker_embedding(reference["audio_relative_path"], self.cache / "camp", audio_root=".")
+        camp = Path(reference["short_camp_root"]) if pair.get("ref_regime") == "short" else self.cache / "camp"
+        speaker = load_speaker_embedding(reference["audio_relative_path"], camp, audio_root=".")
         latent = np.load(self.cache / reference["latent_relative_path"], allow_pickle=False)
         video = np.load(self.cache / target["video_40hz_relative_path"], allow_pickle=False)
         if (
