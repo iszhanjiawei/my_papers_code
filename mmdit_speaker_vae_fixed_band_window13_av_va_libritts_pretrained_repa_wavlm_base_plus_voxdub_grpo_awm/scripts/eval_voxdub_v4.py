@@ -13,10 +13,7 @@ from tqdm import tqdm
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-# The separate dual-run driver reuses this sampler and chooses the matching metric module.
-# The historical standalone A/B command always stays on VoxDub.
-CROSSDUB = __name__ != "__main__" and os.environ.get("DUAL_V4_EVAL") == "crossdub"
-sys.path.insert(0, str(PROJECT.parents[1] / ("crossdub_eval" if CROSSDUB else "voxdub_eval")))
+sys.path.insert(0, str(PROJECT.parents[1] / "voxdub_eval"))
 
 from common import (
     BENCHMARK,
@@ -136,8 +133,6 @@ def select_ema():
 
 
 def arm_directory(arm):
-    if arm == "cross_dual_v4_equal":
-        return OUTPUT / f"mmdit_rl_{arm}_dev_selected" / SETTING
     suffix = "dev_best" if AB_BEST else "151k"
     return OUTPUT / f"mmdit_rl_{arm}_{suffix}" / SETTING
 
@@ -194,10 +189,7 @@ def infer(arm, selection):
             "config": str(config_path),
             "normalization_sha256": sha(normalization),
             "decoder": codec,
-            "target_duration": (
-                "40 Hz target video aligned to the manifest, cropped to target_samples_16khz" if CROSSDUB
-                else "aligned VoxDub 40 Hz cache, cropped to manifest audio sample count"
-            ),
+            "target_duration": "aligned VoxDub 40 Hz cache, cropped to manifest audio sample count",
         },
     )
     print(f"Loaded {arm} {update} EMA for {len(rows)} clips", flush=True)

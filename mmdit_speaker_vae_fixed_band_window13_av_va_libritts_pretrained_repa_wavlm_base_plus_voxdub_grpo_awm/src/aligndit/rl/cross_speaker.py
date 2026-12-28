@@ -137,12 +137,6 @@ def _prepare(config, cache_root, device):
 
 def validate_cross_pair(target, reference, pair):
     """Apply the same hard constraints when sampling and when replaying a pair."""
-    short = pair.get("ref_regime") == "short"
-    low, high = (1.6, 2) if short else (2, 3)
-    if short:
-        if (not reference.get("parent_key") or min(reference["head_ms"], reference["tail_ms"]) < 100
-                or any(3 * reference[k] > target[k] for k, _ in CLOCKS)):
-            raise ValueError("Short-reference provenance, margins or fraction invalid")
     if (
         target["split"] not in ("train", "val")
         or target["split"] != reference["split"]
@@ -151,7 +145,7 @@ def validate_cross_pair(target, reference, pair):
         or pair.get("reference_key") != reference["utterance_key"]
         or pair.get("protocol", "s2") != "s2"
         or not _within(target, 5, 9)
-        or not _within(reference, low, high)
+        or not _within(reference, 2, 3)
         or any(target[k] + reference[k] > 12 * hz or 7 * reference[k] > 3 * target[k] for k, hz in CLOCKS)
         or any(
             not isinstance(pair.get(field), (int, float)) or not -1 <= pair[field] <= COSINE_LIMIT

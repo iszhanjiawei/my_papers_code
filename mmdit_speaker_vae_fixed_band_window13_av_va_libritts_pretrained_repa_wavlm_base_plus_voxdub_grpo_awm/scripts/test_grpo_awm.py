@@ -62,8 +62,6 @@ class CheckpointTests(unittest.TestCase):
         self.model, self.ema = torch.nn.Linear(2, 2), torch.nn.Linear(2, 2)
         self.ema.load_state_dict(self.model.state_dict())
         self.optimizer = torch.optim.AdamW(self.model.parameters(), lr=0.05)
-        # CPU Adam buffers can still map the checkpoint when the shared volume unlinks it.
-        self.addCleanup(lambda: self.optimizer.state.clear())
         before = self.ema.weight.detach().clone()
         self.model(torch.ones(1, 2)).sum().backward()
         self.optimizer.step()

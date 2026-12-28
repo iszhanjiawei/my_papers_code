@@ -109,7 +109,7 @@ class AttachedA:
 
 def start_arm(arm):
     which = "voxdub_150k_" + arm
-    opts = ["--output", str(RUNS / which), "--keep-eval-weights"]
+    opts = ["--output", str(RUNS / which), "--keep-eval-weights", "--weights", "2", "1", "1", "1"]
     if arm == B:
         opts += ["--cache-root", str(HARD)]
     return launch(

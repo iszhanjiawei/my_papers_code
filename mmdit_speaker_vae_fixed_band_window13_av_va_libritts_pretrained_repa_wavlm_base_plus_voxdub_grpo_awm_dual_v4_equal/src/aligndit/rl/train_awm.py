@@ -77,6 +77,8 @@ def generate(source, scorer, pair, count, seeds, nfe, pool, ctc=None):
         "protocol": pair["protocol"],
         "candidates": [job.result() for job in jobs],
     }
+    if "ref_regime" in pair:
+        group["ref_regime"] = pair["ref_regime"]
     if ctc is not None:
         ctc_ties.score_ties(group, waves, condition.target_text, ctc)
     return condition, endpoints, group
@@ -113,9 +115,10 @@ def evaluate_dev(args, source, scorer, dev, step, writer, ema, pool):
                 print(f"dev EMA step={step} conditions={len(records)}/{len(dev)}", flush=True)
     finally:
         source.model = online
+    label = "ref_regime" if getattr(args, "dual_v4", False) else "protocol"
     metrics = {
-        protocol: dev_metrics([g for g in records if g["protocol"] == protocol])
-        for protocol in sorted({g["protocol"] for g in records})
+        key: dev_metrics([g for g in records if g[label] == key])
+        for key in sorted({g[label] for g in records})
     }
     atomic_json(
         path,
@@ -229,7 +232,12 @@ def train(args, source, scorer, pairs, dev, ctc=None):
             finally:
                 ema.cpu()
 
-    all_batches = formal_training_batches(pairs, args.batch_conditions, args.same_conditions, args.seed)
+    if getattr(args, "dual_v4", False):
+        from aligndit.rl.dual_v4 import batches as dual_batches
+
+        all_batches = dual_batches(pairs, args.batch_conditions, args.seed)
+    else:
+        all_batches = formal_training_batches(pairs, args.batch_conditions, args.same_conditions, args.seed)
     batches = itertools.islice(all_batches, start, args.steps)
     events = args.output / "events"
     purge = start + 1 if events.exists() else None
@@ -317,8 +325,9 @@ def train(args, source, scorer, pairs, dev, ctc=None):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data-root", type=Path, default=Path(os.environ.get("ROOT_PREFIX", "") + "/zjw524/projects/data"))
-    p.add_argument("--output", type=Path, default=Path("runs/grpo_awm/voxdub_150k_cross_speaker_short"))
-    p.add_argument("--cache-root", type=Path, default=Path("runs/grpo_awm/cache"))
+    p.add_argument("--output", type=Path)
+    p.add_argument("--dual-v4", action="store_true", help="Balance short and standard cross-speaker prompts")
+    p.add_argument("--cache-root", type=Path)
     p.add_argument("--policy-device", default="cuda:0")
     p.add_argument("--reward-device", default="cuda:1")
     p.add_argument("--seed", type=int, default=666)
@@ -336,7 +345,7 @@ def main():
     p.add_argument("--lr", type=float, default=1e-6)
     p.add_argument("--beta", type=float, default=0.1)
     p.add_argument("--ema-decay", type=float, default=0.95)
-    p.add_argument("--weights", type=float, nargs=4, default=[2.0, 1.0, 1.0, 1.0], metavar=REWARDS)
+    p.add_argument("--weights", type=float, nargs=4, default=[1.0, 1.0, 1.0, 1.0], metavar=REWARDS)
     p.add_argument(
         "--ctc-weight",
         type=float,
@@ -350,6 +359,13 @@ def main():
         default=Path(os.environ.get("ROOT_PREFIX", "") + "/zjw524/cache/ctc_alignment/facebook_wav2vec2_base_960h"),
     )
     args = p.parse_args()
+    if args.cache_root is None:
+        args.cache_root = Path("runs/grpo_awm") / ("cache_dual_v4" if args.dual_v4 else "cache")
+    if args.dual_v4 and args.batch_conditions % 2:
+        p.error("--dual-v4 needs an even number of conditions per step")
+    if args.output is None:
+        name = "cross_dual_v4_equal" if args.dual_v4 else "cross_speaker_short_equal"
+        args.output = Path("runs/grpo_awm") / ("voxdub_150k_" + name)
     if args.keep_eval_weights and (not args.eval_every or args.eval_every % SAVE_EVERY):
         p.error("--keep-eval-weights requires validation on checkpoint boundaries")
     if not 0 <= args.ctc_weight <= 1 or not math.isfinite(args.ctc_scale) or args.ctc_scale <= 0:
@@ -389,8 +405,15 @@ def run(args):
     from aligndit.script.eval.infer_celebvdub_semantic_vae_s1 import load_composed_config
 
     cfg = load_composed_config(CONFIG_PATH)
-    pairs, dev, records, pair_sha256 = read_cross_splits(cfg, args.cache_root)
-    dev_sample = formal_dev_pairs(dev, min(len(dev), args.dev_conditions), args.seed, protocols=("s2",))
+    if args.dual_v4:
+        from aligndit.rl.dual_v4 import read_dual
+
+        pairs, dev, records, pair_sha256 = read_dual(cfg, args.cache_root)
+        dev_sample = dev
+        args.dev_conditions = len(dev)
+    else:
+        pairs, dev, records, pair_sha256 = read_cross_splits(cfg, args.cache_root)
+        dev_sample = formal_dev_pairs(dev, min(len(dev), args.dev_conditions), args.seed, protocols=("s2",))
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
     config.update(
         pair_manifest_sha256=pair_sha256,
@@ -398,7 +421,7 @@ def run(args):
         rl_dev=len(dev),
         reward_order=list(REWARDS),
         dev_targets=len(dev_sample),
-        protocol="cross_speaker_short",
+        protocol="cross_dual_v4" if args.dual_v4 else "cross_speaker_short",
         ctc_files=ctc_ties.FILES if args.ctc_weight else {},
         ctc_min_spread=ctc_ties.MIN_SPREAD,
         ctc_policy="bounded_after_normalization_on_full_wer_ties" if args.ctc_weight else "off",
@@ -432,6 +455,8 @@ def run(args):
         "../script/misc/extract_avhubert.py",
         f"../config/{CONFIG_NAME}",
     ]
+    if args.dual_v4:
+        source_files += ["dual_v4.py", "../../../scripts/select_dual_v4.py"]
     hashes = {name: hashlib.sha256((rl_dir / name).read_bytes()).hexdigest() for name in source_files}
     for name, value in (("run_config.json", config), ("source_hashes.json", hashes), ("dev_targets.json", dev_sample)):
         path = args.output / name
