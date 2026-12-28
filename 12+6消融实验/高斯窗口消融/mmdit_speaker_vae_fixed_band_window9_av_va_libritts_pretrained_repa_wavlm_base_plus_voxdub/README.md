@@ -1,6 +1,17 @@
-# AlignDiT VoxDub 80h 单人配音
+# VoxDub 80h · 12+6 层 · 9 帧高斯窗口
 
 本目录是独立的 VoxDub 实验副本。训练使用本地 `src` 中的模型、加载器和独立的 [VoxDub 配置](src/aligndit/config/finetune_voxdub_repa.yaml)。下方上游说明以及目录里早期的 CelebV-Dub 训练和评测记录仅用于追溯。
+
+## 窗口与保存设置
+
+基线是 `mmdit_speaker_vae_fixed_band_window13_av_va_libritts_pretrained_repa_wavlm_base_plus_voxdub`。在 40 Hz 下，双向高斯偏置的标准差从 150 ms 调至 100 ms，±1σ 范围从中心左右各 6 帧变成各 4 帧，共 9 帧。时间偏移仍为 0，范围外继续按高斯函数衰减。前 12 层使用音频、视频、文本联合注意力，后 6 层只更新音频。CTC 读取第 7、13 层，REPA 读取第 10 层，层号从 1 开始。
+
+本实验仅在第 150,000 步保存 `model_150000.pt`。训练中断时，150k 之前没有可恢复的中间权重。保存行为可在本目录用小模型验证。
+
+```bash
+source env.sh
+CUDA_VISIBLE_DEVICES="" PYTHONPATH=src "${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit/bin/python" -Bu scripts/check_voxdub_saves.py
+```
 
 ## 四卡训练
 
@@ -14,15 +25,15 @@ bash src/aligndit/run/train/finetune_voxdub_repa_4x4090.sh --preflight-only
 
 ```bash
 mkdir -p logs
-setsid env CUDA_VISIBLE_DEVICES=0,1,2,3 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 bash src/aligndit/run/train/finetune_voxdub_repa_4x4090.sh >> logs/train_voxdub_150k_last5k.log 2>&1 < /dev/null &
-echo "$!" > logs/train_voxdub_150k_last5k.pid
+setsid env CUDA_VISIBLE_DEVICES=0,1,2,3 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 bash src/aligndit/run/train/finetune_voxdub_repa_4x4090.sh >> logs/train_voxdub_window9_150k.log 2>&1 < /dev/null &
+echo "$!" > logs/train_voxdub_window9_150k.pid
 ```
 
 - 训练只读取 `/zjw524/datasets/voxdub_80h/features/aligndit_v1/manifests/train.jsonl` 的 51,994 条记录。验证集 345 条和测试集 672 条单独保留。使用同条分离人声的 CAM++ 声纹和 WavLM-Base+ 第 12 层特征。
 - 从 LibriTTS 第 50,000 步 EMA 初始化，保留原有 159 字符映射及其预训练权重迁移方式。VoxDub 的更新计数从 0 开始。四卡 BF16，每卡 3,600 帧，最多 32 条，种子 666。
 - 峰值学习率 5e-5，预热 20,000 步，原有 200 轮学习率计划，每轮 841 次更新。REPA 系数 0.1，前 10,000 步 CTC 系数为 0，之后线性升至 30,000 步时的 0.03。
-- 每 5,000 步更新 `ckpts.save_dir/model_last.pt`，先写完同目录临时文件再替换。到 150,000 步额外保存唯一的编号权重 `model_150000.pt` 并停止。中断后重新执行同一启动命令，会从最近一次成功保存的模型、EMA、优化器、学习率调度器和步数继续。使用 `PYTHONPATH=src /zjw524/ENTER/envs/aligndit/bin/python scripts/check_voxdub_saves.py` 可在 CPU 上测试保存和恢复。
-- 训练日志位于 `logs/train_voxdub_150k_last5k.log`。TensorBoard 的 PID、端口和日志根目录记录在 `logs/tensorboard_voxdub_repa.json`，本次实验名包含 `voxdub_last5k`，损失事件位于本目录的 `runs/`。
+- 权重目录为 `${ROOT_PREFIX}/zjw524/projects/data/ckpts/VoxDub_mm12_audio6_avt_joint_fixed_band_window9_av_va_libritts_repa_wavlm_base_plus_40hz_only150k/`。保留同目录的 `speaker_training_contract.json` 和 `parent_migration.json` 供推理与复核。
+- 训练日志位于 `logs/train_voxdub_window9_150k.log`。TensorBoard 的 PID、端口与日志目录记录在 `logs/tensorboard_voxdub_repa.json`。本次运行的事件文件位于 `runs/VoxDub_mm12_audio6_avt_joint_fixed_band_window9_av_va_libritts_repa_wavlm_base_plus_semantic_vae_40hz_VoxDub80h_char/`。
 
 ---
 

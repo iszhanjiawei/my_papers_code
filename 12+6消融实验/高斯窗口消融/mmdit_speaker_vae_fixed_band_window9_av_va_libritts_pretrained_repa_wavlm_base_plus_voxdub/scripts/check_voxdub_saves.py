@@ -69,35 +69,26 @@ def run_boundary(cfg, start, folder):
 if __name__ == "__main__":
     cfg = OmegaConf.load(Path(__file__).resolve().parents[1] / "src/aligndit/config/finetune_voxdub_repa.yaml")
     assert cfg.optim.run_until_update == cfg.ckpts.save_per_updates == 150000
-    assert cfg.ckpts.last_per_updates == 5000
+    assert cfg.ckpts.last_per_updates == 0
     for start, expected_updates in (
-        (0, [2]),  # end of the tiny dataset, outside the rolling interval
-        (4999, [5000, 5001]),
-        (49998, [50000]),
-        (99998, [100000]),
-        (149999, [150000, 150000]),
+        (0, []),
+        (4999, []),
+        (49998, []),
+        (99998, []),
+        (149997, []),
+        (149998, [150000]),
+        (149999, [150000]),
         (150000, []),
     ):
         with TemporaryDirectory() as folder:
             trainer = run_boundary(cfg, start, folder)
             updates = [call.args[0]["update"] for call in trainer.accelerator.save.call_args_list]
             assert updates == expected_updates, (start, updates)
-            expected_files = {"model_last.pt"} if updates else set()
-            if start == 149999:
-                expected_files.add("model_150000.pt")
+            expected_files = {"model_150000.pt"} if expected_updates else set()
             assert {p.name for p in Path(folder).iterdir()} == expected_files
             print("start", start, "writes", updates, "files", sorted(expected_files))
             if not updates:
                 continue
-            # A failed replacement must leave the previous rolling checkpoint recoverable.
-            trainer.accelerator.save.side_effect = OSError("simulated interrupted save")
-            try:
-                trainer.save_checkpoint(updates[-1] + 1, last=True)
-            except OSError as exc:
-                assert str(exc) == "simulated interrupted save"
-            else:
-                raise AssertionError("Expected the interrupted save to fail")
-            assert {p.name for p in Path(folder).iterdir()} == expected_files
             saved_value = trainer.model.value.detach().clone()
             trainer.model.value.detach().zero_()
             trainer.optimizer.state.clear()
