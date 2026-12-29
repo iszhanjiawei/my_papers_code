@@ -166,6 +166,8 @@ def cut_patch(img, landmarks, height, width):
     x1 = max(0, x1)
     y2 = min(img.shape[0], y2)
     x2 = min(img.shape[1], x2)
+    if y1 >= y2 or x1 >= x2:
+        raise ValueError(f"Mouth crop lies outside {img.shape[:2]} at {(center_x, center_y)}")
     patch = img[y1:y2, x1:x2]
     if patch.shape[0] != height * 2 or patch.shape[1] != width * 2:
         patch = cv2.resize(patch, (width * 2, height * 2))
@@ -178,6 +180,26 @@ def crop_patch(frames, landmarks, mean_face_landmarks, stable_pnts_ids, std_size
     q_frame, q_landmarks = deque(), deque()
     sequence = []
     transform = None
+
+    def aligned_patch(frame, points, warped, smoothed):
+        # Abrupt motion can project this frame's mouth off the smoothed canvas.
+        # Re-estimate from the same frame, keeping the window transform for subsequent frames.
+        mouth = points[start_idx:stop_idx]
+        aligned = smoothed(mouth)
+
+        def visible(coords):
+            x, y = coords.mean(axis=0)
+            return np.isfinite(coords).all() and 0 <= x < std_size[1] and 0 <= y < std_size[0]
+
+        if not visible(aligned):
+            warped, local = warp_img(
+                points[stable_pnts_ids, :], mean_face_landmarks[stable_pnts_ids, :], frame, std_size,
+            )
+            aligned = local(mouth)
+            if not visible(aligned):
+                raise ValueError(f"Unusable mouth landmarks even after frame-local alignment at frame {len(sequence)}")
+            logger.warning("Mouth outside smoothed canvas at frame %d, used frame-local alignment", len(sequence))
+        return cut_patch(warped, aligned, crop_height // 2, crop_width // 2)
 
     for frame_idx, (frame, lm) in enumerate(zip(frames, landmarks)):
         q_landmarks.append(lm)
@@ -194,13 +216,7 @@ def crop_patch(frames, landmarks, mean_face_landmarks, stable_pnts_ids, std_size
                 cur_frame,
                 std_size,
             )
-            trans_landmarks = transform(cur_landmarks)
-            patch = cut_patch(
-                trans_frame,
-                trans_landmarks[start_idx:stop_idx],
-                crop_height // 2,
-                crop_width // 2,
-            )
+            patch = aligned_patch(cur_frame, cur_landmarks, trans_frame, transform)
             sequence.append(patch)
 
     # Flush remaining frames
@@ -208,19 +224,14 @@ def crop_patch(frames, landmarks, mean_face_landmarks, stable_pnts_ids, std_size
         cur_frame = q_frame.popleft()
         if transform is not None:
             trans_frame = apply_transform(transform, cur_frame, std_size)
-            trans_landmarks = transform(q_landmarks.popleft())
+            cur_landmarks = q_landmarks.popleft()
         else:
             # Fallback: just resize
             cur_frame = cv2.resize(cur_frame, (crop_width, crop_height))
             sequence.append(cur_frame)
             q_landmarks.popleft()
             continue
-        patch = cut_patch(
-            trans_frame,
-            trans_landmarks[start_idx:stop_idx],
-            crop_height // 2,
-            crop_width // 2,
-        )
+        patch = aligned_patch(cur_frame, cur_landmarks, trans_frame, transform)
         sequence.append(patch)
 
     return np.array(sequence) if sequence else None
