@@ -54,3 +54,5 @@ class GroupRewardTests(unittest.TestCase):
             torch.testing.assert_close(new.weight, model.weight)
             torch.testing.assert_close(avg.weight, ema.weight)
             torch.testing.assert_close(new_opt.state[new.weight]["exp_avg"], opt.state[model.weight]["exp_avg"])
+            # Release tensors backed by the temporary mmap before the filesystem removes the directory.
+            new_opt.state.clear()

@@ -65,6 +65,8 @@ def generate(source, scorer, pair, count, seeds, nfe, keep_endpoints, wav_dir=No
     group = {"target_key": pair["target_key"], "reference_key": pair["reference_key"], "candidates": rows}
     if "protocol" in pair:
         group["protocol"] = pair["protocol"]
+    if "ref_regime" in pair:
+        group["ref_regime"] = pair["ref_regime"]
     return condition, endpoints, group
 
 
@@ -128,7 +130,12 @@ def evaluate_dev(args, source, scorer, dev, step, writer, ema, *, sampling_seed=
     finally:
         source.model = online
     report = {"rl_step": step, "policy": "ema", "records": records}
-    if "protocol" in records[0]:
+    if "ref_regime" in records[0]:
+        metrics = {tag: dev_metrics([g for g in records if g["ref_regime"] == tag])
+                   for tag in ("short", "standard")}
+        report.update(sampling_seed=sampling_seed, regime_metrics=metrics)
+        scalars = {f"{tag}/{name}": value for tag, stats in metrics.items() for name, value in stats.items()}
+    elif "protocol" in records[0]:
         metrics = {protocol: dev_metrics([g for g in records if g["protocol"] == protocol])
                    for protocol in ("s1", "s2")}
         report.update(sampling_seed=sampling_seed, protocol_metrics=metrics)
@@ -140,6 +147,7 @@ def evaluate_dev(args, source, scorer, dev, step, writer, ema, *, sampling_seed=
     if writer is not None:
         for name, value in scalars.items():
             writer.add_scalar(f"dev/{name}", value, step)
+        writer.flush()
     print(f"dev EMA step={step}", scalars, flush=True)
     return report
 
@@ -205,7 +213,10 @@ def train(args, source, scorer, pairs, dev):
                 ema.cpu()
 
     steps = range(start + 1, args.steps + 1)
-    if args.formal:
+    if getattr(args, "cross_equal", False):
+        from aligndit.rl.cross_equal import balanced_batches
+        batches = itertools.islice(balanced_batches(pairs, args.seed), start, args.steps)
+    elif args.formal:
         all_batches = formal_training_batches(pairs, args.batch_conditions, args.same_conditions, args.seed)
         batches = itertools.islice(all_batches, start, args.steps)
     else:
@@ -222,6 +233,8 @@ def train(args, source, scorer, pairs, dev):
                                                        args.nfe, True)
                 groups.append(group)
                 inputs.append((condition, endpoints))
+                if step == start + 1:
+                    print(f"step={step} scored {len(groups)}/{len(batch)} conditions", flush=True)
             rollout_seconds = time.monotonic() - began
             advantages, fused, stats = relative_advantages(matrix(groups), args.weights, normalization=args.normalization)
             coefficients = advantages
@@ -279,6 +292,7 @@ def main():
     p.add_argument("--reward-device", default="cuda:1")
     p.add_argument("--seed", type=int, default=666)
     p.add_argument("--formal", action="store_true", help="Use a no-replacement training pass and paired S1/S2 dev")
+    p.add_argument("--cross-equal", action="store_true", help="CelebV cross-speaker short/standard reference training")
     p.add_argument("--same-conditions", type=int, help="Same-utterance conditions in each formal batch (default 4)")
     p.add_argument("--pilot-conditions", type=int)
     p.add_argument("--pilot-group", type=int, default=8)
@@ -296,8 +310,18 @@ def main():
     p.add_argument("--ema-decay", type=float, default=0.95)
     p.add_argument("--normalization", choices=["batch", "raw", "group"], default="batch")
     p.add_argument("--objective", choices=["signed", "best"], default="signed")
-    p.add_argument("--weights", type=float, nargs=4, default=[2., 1., 1., 1.], metavar=REWARDS)
+    p.add_argument("--weights", type=float, nargs=4, metavar=REWARDS)
     args = p.parse_args()
+    if args.weights is None:
+        args.weights = [1.] * 4 if args.cross_equal else [2., 1., 1., 1.]
+    if args.cross_equal:
+        args.formal = True
+        if args.same_conditions is None:
+            args.same_conditions = 0
+        if (args.weights != [1.] * 4 or args.same_conditions or args.batch_conditions != 8
+                or args.pilot_conditions or args.dev_conditions not in (None, 256)
+                or args.group != 4 or args.objective != "signed" or args.normalization != "batch"):
+            p.error("--cross-equal requires 8 cross-speaker conditions, group 4, batch normalization and equal rewards")
     if args.same_conditions is not None and not args.formal:
         p.error("--same-conditions requires --formal")
     for key, legacy, formal in (("steps", 200, 1000), ("eval_every", 50, 250), ("dev_conditions", 16, 256),
@@ -327,15 +351,26 @@ def run(args):
     )
     from aligndit.rl.rewards import RewardScorer
 
-    pairs, dev = read_splits(args.data_root)
+    pair_sha = PAIR_SHA256
+    if args.cross_equal:
+        from aligndit.rl.cross_equal import read_equal
+        pairs, dev, pair_sha = read_equal(args.data_root, args.cache_root)
+    else:
+        pairs, dev = read_splits(args.data_root)
     config = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
-    config.update(pair_manifest_sha256=PAIR_SHA256, rl_train=len(pairs), rl_dev=len(dev), reward_order=REWARDS)
+    config.update(pair_manifest_sha256=pair_sha, rl_train=len(pairs), rl_dev=len(dev), reward_order=REWARDS)
+    if args.cross_equal:
+        config.update(protocol="celebvdub_cross_equal", dev_targets=len(dev), ctc_policy="off")
+    else:
+        config.pop("cross_equal")
     config.update(base_update=150000, base_sha256=CHECKPOINT_SHA256,
                   base_checkpoint=str(source_checkpoint(args.data_root)), base_config=CONFIG_NAME)
     config = json.loads(json.dumps(config))
     path = args.output / "run_config.json"
     rl_dir = Path(__file__).resolve().parent
     source_files = ["train_awm.py", "awm_model.py", "experiment_data.py", "rewards.py", "reward_worker.py", "mouths.py"]
+    if args.cross_equal:
+        source_files += ["cross_equal.py", "../../../scripts/select_cross_equal.py"]
     source_files += [
         "../script/eval/infer_celebvdub_semantic_vae_s1.py", "../script/eval/infer_setting2_dubbing.py",
         "../script/eval/semantic_vae_decoder.py", "../model/cfm_vt.py", "../model/backbone/dit_vt_mm.py",
@@ -380,7 +415,7 @@ def run(args):
                 raise RuntimeError("All pilot groups have zero reward variance")
         if args.steps:
             if args.formal:
-                dev_sample = formal_dev_pairs(dev, args.dev_conditions, args.seed)
+                dev_sample = dev if args.cross_equal else formal_dev_pairs(dev, args.dev_conditions, args.seed)
                 manifest = args.output / "dev_targets.json"
                 if manifest.exists() and json.loads(manifest.read_text()) != dev_sample:
                     raise ValueError("Formal dev manifest differs from saved target/reference conditions")

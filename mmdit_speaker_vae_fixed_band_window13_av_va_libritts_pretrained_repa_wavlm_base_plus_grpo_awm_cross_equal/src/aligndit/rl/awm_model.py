@@ -92,7 +92,11 @@ class AWMSource:
         reference = self.records[pair["reference_key"]]
         protocol = pair.get("protocol", "s2")
         same = target["utterance_key"] == reference["utterance_key"]
-        if protocol not in ("s1", "s2") or same != (protocol == "s1") or target["video_id"] != reference["video_id"]:
+        if "ref_regime" in pair:
+            from aligndit.rl.cross_equal import validate
+
+            validate(target, reference, pair)
+        elif protocol not in ("s1", "s2") or same != (protocol == "s1") or target["video_id"] != reference["video_id"]:
             raise ValueError(f"Invalid {protocol} conditioning pair: {target['utterance_key']}, {reference['utterance_key']}")
         reference_audio = self.celeb / "audio" / reference["audio_relative_path"]
         speaker = load_speaker_embedding(
