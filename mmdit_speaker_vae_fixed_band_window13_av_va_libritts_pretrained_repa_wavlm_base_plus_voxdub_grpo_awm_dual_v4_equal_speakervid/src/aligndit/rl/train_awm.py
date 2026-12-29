@@ -154,14 +154,14 @@ def publish_final(last, final):
         tmp.unlink(missing_ok=True)
 
 
-def save_checkpoint(output, model, ema, optimizer, step, total_steps):
-    if step % SAVE_EVERY and step != total_steps:
+def save_checkpoint(output, model, ema, optimizer, step, total_steps, *, recovery=False):
+    if step % SAVE_EVERY and step != total_steps and not recovery:
         return
     folder = output / "checkpoints"
     folder.mkdir(exist_ok=True)
     last = folder / "model_last.pt"
     final = folder / f"model_{BASE_UPDATE + total_steps}.pt"
-    path = last if step % SAVE_EVERY == 0 else final
+    path = last if step % SAVE_EVERY == 0 or recovery else final
     ema_state = {"ema_model." + key: value for key, value in ema.state_dict().items()}
     ema_state.update(initted=torch.tensor(True), step=torch.tensor(step))
     # Keep the five-key format consumed by the project's strict EMA inference loader.
@@ -184,7 +184,7 @@ def save_checkpoint(output, model, ema, optimizer, step, total_steps):
         print(f"final checkpoint {final}", flush=True)
 
 
-def restore(output, model, ema, optimizer, total_steps):
+def restore(output, model, ema, optimizer, total_steps, *, mixed=False):
     folder = output / "checkpoints"
     last = folder / "model_last.pt"
     final = folder / f"model_{BASE_UPDATE + total_steps}.pt"
@@ -196,7 +196,8 @@ def restore(output, model, ema, optimizer, total_steps):
     ema_state = ckpt["ema_model_state_dict"]
     if not 0 < step <= total_steps or step != int(ema_state["step"]) or not bool(ema_state["initted"]):
         raise RuntimeError(f"Inconsistent RL step or EMA in {path}")
-    if (path == last and step % SAVE_EVERY) or (path == final and step != total_steps):
+    recovery = mixed and (step == 1 or step % 25 == 0)
+    if (path == last and step % SAVE_EVERY and not recovery) or (path == final and step != total_steps):
         raise RuntimeError(f"Unexpected checkpoint step {step} in {path}")
     model.load_state_dict(ckpt["model_state_dict"], strict=True)
     ema.load_state_dict(
@@ -215,7 +216,8 @@ def train(args, source, scorer, pairs, dev, ctc=None):
     ema = copy.deepcopy(reference).cpu()
     params = [param for param in source.model.parameters() if param.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.0)
-    start = restore(args.output, source.model, ema, optimizer, args.steps)
+    mixed = getattr(args, "speakervid", False)
+    start = restore(args.output, source.model, ema, optimizer, args.steps, mixed=mixed)
 
     def evaluate_saved(step):
         if getattr(args, "keep_eval_weights", False) and step < args.steps:
@@ -232,7 +234,9 @@ def train(args, source, scorer, pairs, dev, ctc=None):
             finally:
                 ema.cpu()
 
-    if getattr(args, "dual_v4", False):
+    if mixed:
+        all_batches = (pairs[i:i + 8] for i in range(0, len(pairs), 8))
+    elif getattr(args, "dual_v4", False):
         from aligndit.rl.dual_v4 import batches as dual_batches
 
         all_batches = dual_batches(pairs, args.batch_conditions, args.seed)
@@ -316,7 +320,8 @@ def train(args, source, scorer, pairs, dev, ctc=None):
                 f"loss={means} seconds={stats['step_seconds']:.1f}",
                 flush=True,
             )
-            save_checkpoint(args.output, source.model, ema, optimizer, step, args.steps)
+            save_checkpoint(args.output, source.model, ema, optimizer, step, args.steps,
+                            recovery=mixed and (step == 1 or step % 25 == 0))
             if args.eval_every and (step % args.eval_every == 0 or step == args.steps):
                 evaluate_saved(step)
     print(f"Completed VoxDub AWM at update {BASE_UPDATE + args.steps}", flush=True)
@@ -358,6 +363,7 @@ def main():
         type=Path,
         default=Path(os.environ.get("ROOT_PREFIX", "") + "/zjw524/cache/ctc_alignment/facebook_wav2vec2_base_960h"),
     )
+    p.add_argument("--speakervid", action="store_true", help="Mix half SpeakerVid in each prompt regime")
     args = p.parse_args()
     if args.cache_root is None:
         args.cache_root = Path("runs/grpo_awm") / ("cache_dual_v4" if args.dual_v4 else "cache")
@@ -457,6 +463,14 @@ def run(args):
     ]
     if args.dual_v4:
         source_files += ["dual_v4.py", "../../../scripts/select_dual_v4.py"]
+    if args.speakervid:
+        if not args.dual_v4:
+            raise ValueError("SpeakerVid requires --dual-v4")
+        from aligndit.rl.dual_v4 import batches
+        from aligndit.rl.mixed_speaker import prepare_mixed
+
+        pairs = prepare_mixed(args, batches(pairs, 8, args.seed), config)
+        source_files += ["mixed_speaker.py", "speakervid_condition.py"]
     hashes = {name: hashlib.sha256((rl_dir / name).read_bytes()).hexdigest() for name in source_files}
     for name, value in (("run_config.json", config), ("source_hashes.json", hashes), ("dev_targets.json", dev_sample)):
         path = args.output / name

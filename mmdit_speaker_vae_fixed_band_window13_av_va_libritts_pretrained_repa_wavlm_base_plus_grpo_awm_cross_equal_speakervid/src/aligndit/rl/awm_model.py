@@ -71,6 +71,7 @@ class DubbingCondition:
     prompt_frames: int
     target_frames: int
     target_samples: int
+    mouth: Path | None = None
 
 
 class AWMSource:
@@ -88,6 +89,10 @@ class AWMSource:
         self.celeb = data_root / "CelebVDub"
 
     def condition(self, pair: dict) -> DubbingCondition:
+        if pair["target_key"].startswith("speakervid/"):
+            from aligndit.rl.speakervid_condition import condition
+
+            return condition(self, pair)
         target = self.records[pair["target_key"]]
         reference = self.records[pair["reference_key"]]
         protocol = pair.get("protocol", "s2")

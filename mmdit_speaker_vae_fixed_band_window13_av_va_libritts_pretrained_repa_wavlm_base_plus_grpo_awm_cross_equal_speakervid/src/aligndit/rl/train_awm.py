@@ -213,7 +213,9 @@ def train(args, source, scorer, pairs, dev):
                 ema.cpu()
 
     steps = range(start + 1, args.steps + 1)
-    if getattr(args, "cross_equal", False):
+    if getattr(args, "speakervid", False):
+        batches = (pairs[i:i + 8] for i in range(start * 8, len(pairs), 8))
+    elif getattr(args, "cross_equal", False):
         from aligndit.rl.cross_equal import balanced_batches
         batches = itertools.islice(balanced_batches(pairs, args.seed), start, args.steps)
     elif args.formal:
@@ -311,6 +313,7 @@ def main():
     p.add_argument("--normalization", choices=["batch", "raw", "group"], default="batch")
     p.add_argument("--objective", choices=["signed", "best"], default="signed")
     p.add_argument("--weights", type=float, nargs=4, metavar=REWARDS)
+    p.add_argument("--speakervid", action="store_true", help="Mix half SpeakerVid in each prompt regime")
     args = p.parse_args()
     if args.weights is None:
         args.weights = [1.] * 4 if args.cross_equal else [2., 1., 1., 1.]
@@ -384,6 +387,14 @@ def run(args):
         "../config/finetune_celebvdub_mm_c2_semantic_vae_direct_ctc003_warmup.yaml",
         "../config/finetune_celebvdub_mm_c2_semantic_vae_direct.yaml",
     ]
+    if args.speakervid:
+        if not args.cross_equal:
+            raise ValueError("SpeakerVid requires --cross-equal")
+        from aligndit.rl.cross_equal import balanced_batches
+        from aligndit.rl.mixed_speaker import prepare_mixed
+
+        pairs = prepare_mixed(args, balanced_batches(pairs, args.seed), config)
+        source_files += ["mixed_speaker.py", "speakervid_condition.py"]
     source_hashes = {name: hashlib.sha256((rl_dir / name).read_bytes()).hexdigest() for name in source_files}
     source_path = args.output / "source_hashes.json"
     if source_path.exists() and json.loads(source_path.read_text()) != source_hashes:

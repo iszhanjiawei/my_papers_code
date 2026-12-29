@@ -69,7 +69,10 @@ class RewardScorer:
             raise ValueError("Reward scoring expects a finite nonempty mono waveform at 16 kHz")
         target = pair["target_key"]
         if target != self._mouth_key:
-            self._mouth_path = ensure_mouth(self.data_root, self.cache_root, target)
+            if target.startswith("speakervid/"):
+                self._mouth_path = Path(pair["mouth_video"])
+            else:
+                self._mouth_path = ensure_mouth(self.data_root, self.cache_root, target)
             self._mouth_key = target
         text = self._text(pair)
         if self.worker is None:
@@ -81,6 +84,8 @@ class RewardScorer:
                             encoding="PCM_S", bits_per_sample=16)
             request = {"target_key": target, "reference_key": pair["reference_key"],
                        "mouth": str(self._mouth_path), "wave": str(path), "text": text}
+            if target.startswith("speakervid/"):
+                request.update(target_audio=str(pair["target_audio"]), reference_audio=str(pair["reference_audio"]))
             self.worker.stdin.write(json.dumps(request) + "\n")
             self.worker.stdin.flush()
             response = self.worker.stdout.readline()

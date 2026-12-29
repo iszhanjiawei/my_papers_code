@@ -37,6 +37,10 @@ def normalized_word_count(text):
 
 
 def cache_key(key):
+    if key.startswith("speakervid/"):
+        from aligndit.rl.speakervid_condition import cache_key as speaker_vid_key
+
+        return speaker_vid_key(key)
     path = Path(key)
     if len(path.parts) != 3 or path.parts[0] not in {"train", "val"} or ".." in path.parts or path.suffix:
         raise ValueError(f"Invalid VoxDub utterance key {key!r}")

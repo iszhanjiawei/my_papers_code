@@ -85,6 +85,10 @@ class AWMSource:
         """Use only independently screened, same-split cross-speaker short prompts."""
         from aligndit.rl.cross_speaker import validate_cross_pair
 
+        if pair["target_key"].startswith("speakervid/"):
+            from aligndit.rl.speakervid_condition import condition
+
+            return condition(self, pair)
         target = self.records[pair["target_key"]]
         reference = self.records[pair["reference_key"]]
         if pair.get("protocol", "s2") != "s2":

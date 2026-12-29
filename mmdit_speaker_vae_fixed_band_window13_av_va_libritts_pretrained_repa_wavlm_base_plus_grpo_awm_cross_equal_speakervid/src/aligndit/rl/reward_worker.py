@@ -129,12 +129,21 @@ class CorpusEvaluators:
 
     @torch.inference_mode()
     def score(self, request):
-        target = corpus_path(request["target_key"])
-        ref = corpus_path(request["reference_key"])
         gen = Path(request["wave"])
         mouth = str(request["mouth"])
-        gt = self.corpus / "audio" / target.with_suffix(".wav")
-        ref_wav = self.corpus / "audio" / ref.with_suffix(".wav")
+        if request["target_key"].startswith("speakervid/"):
+            from aligndit.rl.speakervid_condition import cache_key
+
+            target, ref = cache_key(request["target_key"]), cache_key(request["reference_key"])
+            gt = Path(request["target_audio"])
+            ref_wav = Path(request["reference_audio"])
+            existing = None
+        else:
+            target = corpus_path(request["target_key"])
+            ref = corpus_path(request["reference_key"])
+            gt = self.corpus / "audio" / target.with_suffix(".wav")
+            ref_wav = self.corpus / "audio" / ref.with_suffix(".wav")
+            existing = self.corpus / "avhubert_feat" / target.with_suffix(".npy")
         r_text, counts = self.transcribe(gen, request["text"])
         spk_ref = cached_feature(self.cache / "speaker" / ref.with_suffix(".npy"),
                                  lambda: self.speaker(ref_wav))
@@ -143,8 +152,7 @@ class CorpusEvaluators:
                                     lambda: self.emotion(gt))
         r_emo = F.cosine_similarity(emotion_gt, self.emotion(gen)).item()
 
-        existing = self.corpus / "avhubert_feat" / target.with_suffix(".npy")
-        if existing.is_file():
+        if existing is not None and existing.is_file():
             joint_gt = torch.from_numpy(np.load(existing, allow_pickle=False))
         else:
             joint_gt = cached_feature(self.cache / "avhubert" / target.with_suffix(".npy"),

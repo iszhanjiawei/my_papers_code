@@ -137,7 +137,7 @@ def select_ema():
 
 def arm_directory(arm):
     if arm == "cross_dual_v4_equal":
-        return OUTPUT / f"mmdit_rl_{arm}_dev_selected" / SETTING
+        return OUTPUT / f"mmdit_rl_{arm}_speakervid_dev_selected" / SETTING
     suffix = "dev_best" if AB_BEST else "151k"
     return OUTPUT / f"mmdit_rl_{arm}_{suffix}" / SETTING
 
