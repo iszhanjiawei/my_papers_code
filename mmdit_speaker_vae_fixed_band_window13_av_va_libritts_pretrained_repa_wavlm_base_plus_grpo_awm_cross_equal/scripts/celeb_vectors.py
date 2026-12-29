@@ -58,13 +58,33 @@ def extract(rank):
         if 25600 <= r["original_num_samples"] <= 48000 or 80000 <= r["original_num_samples"] <= 144000
     ]
     rows.sort(key=lambda r: (r["original_num_samples"], r["utterance_key"]))
+    dest = CACHE / "wavlm"
+    path = dest / f"bank_{rank}.npz"
+    if path.exists():
+        with np.load(path, allow_pickle=False) as frozen:
+            vectors = frozen["vectors"]
+            if (
+                str(frozen["manifest"]) != TRAIN_SHA
+                or json.loads(str(frozen["weights"])) != WAVLM
+                or frozen["keys"].tolist() != [r["utterance_key"] for r in rows[rank::2]]
+                or vectors.shape != (len(rows[rank::2]), 256)
+                or not np.isfinite(vectors).all()
+                or np.any(np.linalg.norm(vectors, axis=1) == 0)
+            ):
+                raise ValueError(f"Incompatible speaker bank {path}")
+        receipt = CACHE / "cross_equal/summary.json"
+        if receipt.exists():
+            expected = json.loads(receipt.read_bytes())["files"][path.relative_to(CACHE).as_posix()]
+            if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                raise ValueError(f"Frozen speaker bank changed: {path}")
+        print("Verified existing WavLM features", rank, len(vectors))
+        return
     groups = {}
     for row in rows[rank::2]:
         groups.setdefault(row["original_num_samples"], []).append(row)
     batches = [g[i : i + 16] for g in groups.values() for i in range(0, len(g), 16)]
     device = torch.device("cuda:0")
     model = _speaker(device)
-    dest = CACHE / "wavlm"
     dest.mkdir(exist_ok=True, parents=True)
 
     def load_batch(batch):
@@ -107,7 +127,7 @@ def extract(rank):
             manifest=TRAIN_SHA,
             weights=json.dumps(WAVLM, sort_keys=True),
         )
-    Path(f.name).replace(dest / f"bank_{rank}.npz")
+    Path(f.name).replace(path)
 
 
 if __name__ == "__main__":
