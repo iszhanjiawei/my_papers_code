@@ -6,17 +6,19 @@ run="$project/runs/grpo_awm/voxdub_150k_cross_dual_v4_equal"
 workspace="$(dirname "$(dirname "$project")")"
 flags=()
 log_tag=dual_v4
-lock="$run/.heldout.lock"
 if [[ ${1:-} == --final-ema ]]; then
     flags=(--final-ema)
     log_tag=dual_v4_151000
-    lock="$run/.heldout_151000.lock"
     shift
     test "$#" -eq 0
+    lock="$run/.heldout_151000.running"
+    mkdir "$lock" || { echo "Check whether the final EMA evaluation is still running" >&2; exit 1; }
+    trap 'rmdir "$lock"' EXIT
+else
+    exec 9>>"$run/.heldout.lock"
+    flock -n 9 || { echo "A test job already holds the lock" >&2; exit 1; }
+    trap 'flock -u 9' EXIT
 fi
-exec 9>>"$lock"
-flock -n 9 || { echo "A test job already holds the lock" >&2; exit 1; }
-trap 'flock -u 9' EXIT
 if [[ $# -gt 0 ]]; then
     pid="$1"
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] || exit 2
