@@ -146,7 +146,7 @@ def arm_checkpoint(arm, update=UPDATE):
     return RUNS / f"voxdub_150k_{arm}" / "checkpoints" / f"model_{update}.pt"
 
 
-def infer(arm, selection):
+def infer(arm, selection, *, directory=None):
     from aligndit.script.eval.infer_celebvdub_semantic_vae_s1 import (
         build_model,
         load_composed_config,
@@ -156,7 +156,7 @@ def infer(arm, selection):
     from aligndit.script.eval.semantic_vae_decoder import load_semantic_vae_decoder
 
     manifest, rows = get_rows(SETTING)
-    directory = arm_directory(arm)
+    directory = arm_directory(arm) if directory is None else directory
     update = selection["update"] if selection else UPDATE
     checkpoint = arm_checkpoint(arm, update)
     config_path = PROJECT / "src/aligndit/config/finetune_voxdub_repa.yaml"
@@ -241,9 +241,9 @@ def check_outputs(directory, rows):
         check_wave(directory / (row["id"] + ".wav"), row["target_samples_16khz"])
 
 
-def evaluate(arm, metric):
+def evaluate(arm, metric, *, directory=None):
     _, rows = get_rows(SETTING, evaluation=True)
-    directory = arm_directory(arm)
+    directory = arm_directory(arm) if directory is None else directory
     check_outputs(directory, rows)
     scores = run_metric(metric, directory, rows)
     save_json(directory / f"_{metric}_summary.json", dict(samples=len(rows), **scores))

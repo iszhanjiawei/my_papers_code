@@ -1,4 +1,4 @@
-"""One validation-selected EMA, evaluated once per fixed v4 Setting 2 benchmark."""
+"""Evaluate the validation-selected or final EMA on a fixed v4 Setting 2 benchmark."""
 
 import argparse
 import json
@@ -56,21 +56,22 @@ def selected():
     )
 
 
-def report(rows, selection):
-    cfg = load(RESULT / "run_config.json")
+def report(rows, selection, directory, summary_path):
+    cfg = load(directory / "run_config.json")
     prior = load(BASE / "run_config.json")
     for k in ("manifest_sha256", "decoder", "normalization_sha256", "sampler", "target_duration"):
         if cfg[k] != prior[k]:
             raise ValueError(f"Evaluation contract changed: {k}")
-    path = ev.arm_checkpoint(ARM, selection["update"])
-    if cfg["checkpoint"] != str(path) or cfg["checkpoint_sha256"] != ev.sha(path):
+    update = selection["update"] if selection else ev.UPDATE
+    path = ev.arm_checkpoint(ARM, update)
+    if cfg["update"] != update or cfg["checkpoint"] != str(path) or cfg["checkpoint_sha256"] != ev.sha(path):
         raise ValueError("Checkpoint mismatch")
     baseline, _ = ev.audit(BASE, rows)
-    scores, _ = ev.audit(RESULT, rows)
+    scores, _ = ev.audit(directory, rows)
     if scores["wer"]["reference_words"] != baseline["wer"]["reference_words"]:
         raise ValueError("WER denominators differ")
     for row in rows:
-        feat = np.load(RESULT / "avhubert_feat" / (row["id"] + ".npy"), allow_pickle=False)
+        feat = np.load(directory / "avhubert_feat" / (row["id"] + ".npy"), allow_pickle=False)
         if feat.shape != (row["num_frames"], 1024) or not np.isfinite(feat).all():
             raise ValueError(row["id"])
     summary = dict(
@@ -78,17 +79,21 @@ def report(rows, selection):
         setting=2,
         pairs=len(rows),
         selection=selection,
+        **({"checkpoint": str(path), "update": update, "policy": "ema",
+            "checkpoint_sha256": cfg["checkpoint_sha256"], "manifest_sha256": cfg["manifest_sha256"]}
+           if selection is None else {}),
         baseline=baseline,
         rl=scores,
         improved={k: (scores[k]["value"] - baseline[k]["value"]) * (-1 if k == "wer" else 1) > 0 for k in scores},
     )
-    ev.save_json(RUN / (DATASET + "_v4_results.json"), summary)
+    ev.save_json(summary_path, summary)
     print(json.dumps(summary, indent=2))
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("phase", choices=("preflight", "infer", *ev.METRICS, "report"))
+    p.add_argument("--final-ema", action="store_true", help="Evaluate the 151000 EMA")
     args = p.parse_args()
     torch.set_num_threads(1)
     torch.manual_seed(0)
@@ -99,16 +104,27 @@ def main():
         baseline, _ = ev.audit(BASE, rows)
         print(DATASET, BASE, ev.table_values(baseline))
         return
-    choice = selected()
-    if args.phase == "infer":
-        ev.infer(ARM, choice)
-        return
-    if load(RESULT / "run_config.json")["dev_selection"] != choice:
-        raise ValueError("Model does not match frozen validation selection")
-    if args.phase == "report":
-        report(rows, choice)
+    if args.final_ema:
+        if load(RUN / "run_config.json")["steps"] != 1000 or not ev.arm_checkpoint(ARM, ev.UPDATE).is_file():
+            raise ValueError("Expected the completed 1,000-step run and final EMA checkpoint")
+        choice = None
+        directory = ev.OUTPUT / f"mmdit_rl_{ARM}_speakervid_151000" / SETTING
+        summary_path = RUN / f"{DATASET}_v4_151000_results.json"
     else:
-        ev.evaluate(ARM, args.phase)
+        choice = selected()
+        directory = RESULT
+        summary_path = RUN / f"{DATASET}_v4_results.json"
+    if args.phase == "infer":
+        ev.infer(ARM, choice, directory=directory)
+        return
+    config = load(directory / "run_config.json")
+    expected = choice["update"] if choice else ev.UPDATE
+    if config.get("dev_selection") != choice or config["update"] != expected:
+        raise ValueError("Generated audio does not match the requested EMA checkpoint")
+    if args.phase == "report":
+        report(rows, choice, directory, summary_path)
+    else:
+        ev.evaluate(ARM, args.phase, directory=directory)
 
 
 if __name__ == "__main__":
