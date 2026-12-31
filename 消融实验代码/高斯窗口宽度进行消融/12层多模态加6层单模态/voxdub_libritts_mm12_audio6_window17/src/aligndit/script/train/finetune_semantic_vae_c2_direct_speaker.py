@@ -1,4 +1,4 @@
-"""Train the isolated VoxDub 80h fixed-13 REPA model."""
+"""Train the isolated VoxDub 80h REPA model with 17-frame Gaussian AV/VA bias."""
 
 import json
 import math
@@ -81,8 +81,8 @@ def validate_voxdub_config_ready(model_cfg):
     data = model_cfg.datasets
     ckpts = model_cfg.ckpts
     if (model_cfg.optim.run_until_update != 150_000 or ckpts.save_per_updates != 150_000
-            or ckpts.last_per_updates != 5_000 or ckpts.keep_last_n_checkpoints == 0):
-        raise ValueError("VoxDub saves model_last.pt every 5000 updates and model_150000.pt at the end")
+            or ckpts.last_per_updates != 0 or ckpts.keep_last_n_checkpoints == 0):
+        raise ValueError("This VoxDub ablation saves only model_150000.pt at the final update")
     if data.name != VOXDUB_DATASET_NAME:
         raise ValueError("This experiment only trains VoxDub80h")
     if "voxdub" not in Path(model_cfg.ckpts.save_dir).resolve().name.lower():
@@ -266,6 +266,8 @@ def main(model_cfg):
             contract["repa"] = make_repa_contract(model_cfg, train_dataset)
         if temporal_band_enabled:
             contract["temporal_band"] = make_fixed_band_contract(model_arc, model.transformer.temporal_band)
+        else:
+            contract["temporal_band"] = {"mode": "disabled"}
         contract_path = save_dir / "speaker_training_contract.json"
         if contract_path.exists():
             previous = json.loads(contract_path.read_text())

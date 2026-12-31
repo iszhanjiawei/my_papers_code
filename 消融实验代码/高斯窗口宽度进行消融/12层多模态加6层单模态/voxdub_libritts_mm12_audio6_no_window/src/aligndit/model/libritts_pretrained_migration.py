@@ -1,4 +1,4 @@
-"""Load the pinned LibriTTS EMA into fixed-13 AVT with a new REPA projector.
+"""Load the pinned LibriTTS EMA into AVT with a new REPA projector.
 
 The LibriTTS vocabulary extends the original CelebVDub vocabulary. Transfer
 embedding and CTC rows by their meanings; never change the downstream vocabulary.
@@ -13,6 +13,7 @@ from pathlib import Path
 
 import torch
 
+from aligndit.model.fixed_temporal_band_contract import validate_voxdub_window_arch
 from aligndit.model.semantic_vae_direct_migration import sha256_file
 
 
@@ -145,13 +146,16 @@ def _validate_transfer_contract(source, config):
         raise ValueError("The original downstream text_mask_padding=False must be retained")
     if src["arch"].get("temporal_band_enabled") is not False:
         raise ValueError("Unexpected temporal prior in the LibriTTS parent")
-    for key, value in {"temporal_band_enabled": True, "temporal_band_mode": "fixed",
-                       "temporal_band_fixed_sigma_seconds": 0.150,
-                       "temporal_band_fixed_offset_seconds": 0.0,
-                       "temporal_band_audio_fps": 40.0, "temporal_band_video_fps": 40.0,
-                       "temporal_band_bidirectional": True}.items():
-        if dst["arch"].get(key) != value:
-            raise ValueError(f"The original fixed-13 temporal prior must be retained: {key}")
+    if config["datasets"].get("name") == "VoxDub80h":
+        validate_voxdub_window_arch(dst["arch"])
+    else:
+        for key, value in {"temporal_band_enabled": True, "temporal_band_mode": "fixed",
+                           "temporal_band_fixed_sigma_seconds": 0.150,
+                           "temporal_band_fixed_offset_seconds": 0.0,
+                           "temporal_band_audio_fps": 40.0, "temporal_band_video_fps": 40.0,
+                           "temporal_band_bidirectional": True}.items():
+            if dst["arch"].get(key) != value:
+                raise ValueError(f"The original fixed-13 temporal prior must be retained: {key}")
     for key, value in {"channels": 64, "frame_rate": 40, "sample_rate": 16000, "hop_length": 400}.items():
         if src["audio_representation"].get(key) != value or dst["audio_representation"].get(key) != value:
             raise ValueError(f"LibriTTS transfer audio representation mismatch: {key}")
@@ -180,7 +184,7 @@ def _validate_model(model, config):
     for key in ("dim", "depth", "n_mm_layers", "n_text_layers", "text_joint_attention",
                 "speaker_dim", "speaker_condition_start_layer", "audio_video_ratio", "video_rope_scaled"):
         if getattr(backbone, key) != arch[key]:
-            raise ValueError(f"Instantiated model differs from the fixed-13 configuration: {key}")
+            raise ValueError(f"Instantiated model differs from the downstream configuration: {key}")
     if getattr(backbone, "text_audio_only", False) or backbone.text_embed.mask_padding:
         raise ValueError("Instantiated model must retain AVT and text_mask_padding=False")
     if backbone.text_embed.text_embed.num_embeddings != 160:
@@ -266,8 +270,13 @@ def load_libritts_ema_into_model(model, checkpoint_path, model_cfg, *, verify_ch
     if _identity(path) != before:
         raise RuntimeError("LibriTTS parent changed while its tensors were being read")
     model.load_state_dict({**loaded, **{key: target[key] for key in new_keys}}, strict=True)
+    arch = config["model"]["arch"]
+    temporal_prior = (
+        f"Fixed Gaussian AV/VA bias with sigma={arch['temporal_band_fixed_sigma_seconds']} s"
+        if arch["temporal_band_enabled"] else "Global AVT attention without a temporal prior"
+    )
     return {
-        "initialization": "Complete LibriTTS text/audio/speaker EMA; original fixed-13 AVT configuration plus a fresh REPA projector",
+        "initialization": "Complete LibriTTS text/audio/speaker EMA; downstream AVT configuration plus a fresh REPA projector",
         "parent_path": str(path.resolve()), "parent_sha256": PARENT_SHA256, "parent_size": PARENT_SIZE,
         "parent_contract_sha256": contract_hash, "parent_stage": "libritts_text_audio",
         "parent_update": PARENT_UPDATE, "parent_ema_step": PARENT_UPDATE,
@@ -281,12 +290,12 @@ def load_libritts_ema_into_model(model, checkpoint_path, model_cfg, *, verify_ch
         "row_remappings": remapped, "vocabulary": vocabulary,
         "source_text_mask_padding": True, "target_text_mask_padding": False,
         "source_text_audio_only": True, "target_text_audio_only": False,
-        "intentional_runtime_changes": ["AT to AVT", "restore original fixed-13 soft Gaussian prior",
+        "intentional_runtime_changes": ["AT to AVT", temporal_prior,
                                         "retain downstream text_mask_padding=False and checkpoint_activations=False",
                                         "add reference WavLM-Base+ REPA loss at fixed lambda 0.1 on block 9"],
         "source_ctc_lambda": contract["model"]["ctc_lambda"],
         "visual_weights_pretrained": False, "ctc_weights_pretrained": False,
         "speaker_weights_pretrained": True, "optimizer_restored": False, "downstream_initial_update": 0,
-        "ema_policy": "Carry parent EMA step 50000, matching the original fixed-13 initialization policy",
+        "ema_policy": "Carry parent EMA step 50000, matching the parent initialization policy",
         "function_preserving": False,
     }

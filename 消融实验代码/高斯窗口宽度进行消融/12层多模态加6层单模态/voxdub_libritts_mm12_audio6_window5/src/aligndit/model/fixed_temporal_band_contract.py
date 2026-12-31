@@ -44,8 +44,50 @@ def _validate_arch(arch) -> bool:
     return True
 
 
+VOXDUB_WINDOW_FRAMES = 5
+VOXDUB_MARKER = "VoxDub_mm12_audio6_avt_joint_fixed_band_window5_av_va"
+
+
+def validate_voxdub_window_arch(arch):
+    """Check the nominal +/- 1 sigma width on the interpolated 40 Hz grid."""
+    enabled = _validate_arch(arch)
+    if enabled != (VOXDUB_WINDOW_FRAMES is not None):
+        raise ValueError(f"Unexpected temporal band setting for {VOXDUB_MARKER}")
+    for key, expected in (
+        ("depth", 18), ("n_mm_layers", 12), ("n_text_layers", 12),
+        ("audio_video_ratio", 1), ("text_joint_attention", True), ("attn_mask_enabled", True),
+    ):
+        if arch.get(key) != expected:
+            raise ValueError(f"{VOXDUB_MARKER} requires {key}={expected}")
+    if enabled:
+        sigma = (VOXDUB_WINDOW_FRAMES - 1) / (2 * 40)
+        for key, expected in (
+            ("temporal_band_audio_fps", 40.0), ("temporal_band_video_fps", 40.0),
+            ("temporal_band_fixed_offset_seconds", 0.0), ("temporal_band_fixed_sigma_seconds", sigma),
+        ):
+            if arch.get(key) != expected:
+                raise ValueError(f"{VOXDUB_MARKER} requires {key}={expected}")
+    return enabled
+
+
+def _validate_voxdub_window_config(config):
+    enabled = validate_voxdub_window_arch(config.model.arch)
+    if config.model.audio_representation.frame_rate != 40:
+        raise ValueError("VoxDub requires the original 40 Hz audio grid")
+    for name in (config.model.name, Path(config.ckpts.save_dir).name):
+        if VOXDUB_MARKER not in name:
+            raise ValueError(f"Use a dedicated {VOXDUB_MARKER} model name and checkpoint directory")
+    return enabled
+
+
 def validate_fixed_band_training_config(config) -> bool:
     """Reject incompatible or mislabeled runs before model/data allocation."""
+    if config.get("datasets", {}).get("name") == "VoxDub80h":
+        enabled = _validate_voxdub_window_config(config)
+        save_dir = Path(config.ckpts.save_dir)
+        if not (save_dir / "speaker_training_contract.json").is_file() and any(save_dir.glob("*.pt")):
+            raise RuntimeError("Existing VoxDub weights lack their original training contract")
+        return enabled
     arch = config.model.arch
     enabled = _validate_arch(arch)
     run_name, save_dir = str(config.model.name), Path(config.ckpts.save_dir)
@@ -106,6 +148,14 @@ def validate_fixed_band_contract(config, checkpoint_path: Path) -> None:
     recorded = contract.get("temporal_band", {})
     if not isinstance(recorded, Mapping):
         raise TypeError("Training temporal_band contract must be a JSON object")
+    if config.get("datasets", {}).get("name") == "VoxDub80h":
+        _validate_voxdub_window_config(config)
+        model = contract.get("config", {}).get("model", {})
+        if VOXDUB_MARKER not in model.get("name", "") or model.get("audio_representation", {}).get("frame_rate") != 40:
+            raise RuntimeError(f"Expected the {VOXDUB_MARKER} training contract beside the checkpoint")
+        validate_voxdub_window_arch(model.get("arch", {}))
+        if not requested_fixed and recorded != {"mode": "disabled"}:
+            raise RuntimeError("VoxDub no-window checkpoints require an explicit disabled temporal band")
     recorded_fixed = recorded.get("mode") == "fixed"
     if not (requested_fixed or recorded_fixed):
         return

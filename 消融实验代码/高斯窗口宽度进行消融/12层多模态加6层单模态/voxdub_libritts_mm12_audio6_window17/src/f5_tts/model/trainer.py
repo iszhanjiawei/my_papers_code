@@ -158,21 +158,21 @@ class Trainer:
             )
             if not os.path.exists(self.checkpoint_path):
                 os.makedirs(self.checkpoint_path)
+            if not last and self.keep_last_n_checkpoints == 0:
+                return
+            # Publish the final checkpoint only after the entire payload has been written.
+            filename = "model_last.pt" if last else f"model_{update}.pt"
+            destination = Path(self.checkpoint_path) / filename
+            with NamedTemporaryFile(dir=destination.parent, prefix=f".{filename}.", suffix=".tmp", delete=False) as file:
+                temporary = Path(file.name)
+            try:
+                self.accelerator.save(checkpoint, str(temporary))
+                os.replace(temporary, destination)
+            finally:
+                temporary.unlink(missing_ok=True)
             if last:
-                # Keep the previous resume point readable until the new file is complete.
-                destination = Path(self.checkpoint_path) / "model_last.pt"
-                with NamedTemporaryFile(dir=destination.parent, prefix=".model_last.", suffix=".tmp", delete=False) as file:
-                    temporary = Path(file.name)
-                try:
-                    self.accelerator.save(checkpoint, str(temporary))
-                    os.replace(temporary, destination)
-                finally:
-                    temporary.unlink(missing_ok=True)
                 print(f"Saved last checkpoint at update {update}")
             else:
-                if self.keep_last_n_checkpoints == 0:
-                    return
-                self.accelerator.save(checkpoint, f"{self.checkpoint_path}/model_{update}.pt")
                 if self.keep_last_n_checkpoints > 0:
                     # Updated logic to exclude pretrained model from rotation
                     checkpoints = [
