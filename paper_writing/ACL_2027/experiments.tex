@@ -212,9 +212,10 @@ for GT because the reference speaker differs from the target speaker.
 \begin{figure*}[!t]
   \centering
   \includegraphics[width=\textwidth]{figures/Mel-Spectrogram.pdf}
-  \caption{\textbf{Mel-spectrograms on VoxDub-EN-80h.}
-    Each row compares the original speech (GT) and six dubs of the same video.
-    Frequency increases upward. Brighter colors indicate higher relative power.}
+  \caption{\textbf{Mel-spectrograms on CrossDub-Bench.}
+    Each column compares GT and five dubs over the same interval.
+    Whisper large-v3 timestamps guide word placement below each spectrogram.
+    Red words and dashes mark substitutions and omissions relative to the GT script.}
   \label{fig:mel}
 \end{figure*}
 
@@ -294,11 +295,12 @@ transcript in this clip. Appendix~\ref{sec:attention} reports
 paired results for all 213 clips.
 
 \paragraph{Mel-Spectrogram Visualization.}
-JointDub preserves both groups of harmonics in
-Figure~\ref{fig:mel}(a) (white boxes). The first curves upward
-in AlignDiT, and ProDubber largely misses the second. In (b),
-JointDub preserves the pause in GT, while HPMDubbing and
-StyleDubber show activity in the pink boxes.
+Figure~\ref{fig:mel} shows the JointDub variant trained for
+1,000 RL updates with 16 candidates per prompt. In Sample~2
+(red boxes), Whisper transcribes \emph{IMF} for GT and JointDub
+but \emph{AMP} for AlignDiT. In Sample~3, GT, JointDub and
+AlignDiT share a pause (yellow boxes). Whisper transcribes
+\emph{what} twice in these rows and once in the other three.
 
 \paragraph{Ablation Study.}
 Table~\ref{tab:voxdub_ablation} reports ablations on VoxDub-EN-80h.

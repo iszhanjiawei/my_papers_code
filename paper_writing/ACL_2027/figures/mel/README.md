@@ -1,4 +1,84 @@
-# Mel-spectrograms on VoxDub-EN-80h
+# Figure 4 on CrossDub-Bench
+
+Each column compares a recorded utterance and five dubs of the same video.
+The original text and cross-speaker reference come from Setting 2 of the
+1,000-pair natural-margin release (v4_margin100_listening1000). The panels
+use the same time window within each column, without rescaling the audio.
+
+We inspected the archived Whisper transcripts for all 1,000 targets and
+looked for contrasts where the original recording and JointDub matched the
+script. We recovered word times for ten candidates (65, 116, 258, 327, 570,
+652, 674, 829, 894 and 995). We chose these four for the contrasts in the
+table and for label legibility. The examples illustrate individual cases.
+Use the full benchmark to compare performance across systems.
+
+| Column | Manifest row (one-based) | Video | Window (s) | What to compare |
+| --- | ---: | --- | --- | --- |
+| 1 | 674 | FriwRsAz4DA | 0.00–2.50 | Onset of “Wow” and the alternatives “Well” and “While” |
+| 2 | 652 | 94F82TEaBGQ | 2.42–4.37 | Different transcriptions of “IMF” |
+| 3 | 65 | A7IvS5stFFI | 3.01–4.52 | Repeated “what” and the low-energy interval at 3.71–3.96 s |
+| 4 | 894 | 4UE4e6b2qtA | 3.52–5.72 | The name “OpenAI” |
+
+Ours uses the VoxDub + SpeakerVid JointDub variant with 16 candidates
+for each of eight prompts per update. We used EMA weights at step 151,000,
+after 1,000 RL updates. The baselines are AlignDiT 100k EMA, ProDubber
+Stage 2 125k, Speaker2Dubber 100k and StyleDubber 50k, all trained on VoxDub.
+The run names and hashes in alignment.json identify the exact recordings
+and checkpoints. The figure does not recompute or change Table 3.
+
+## Reading the figure
+
+We computed 80 mel bands from mono 16 kHz PCM with 40 ms Hann windows
+and a 10 ms hop. The color limits are −65 to 0 dB relative to each full
+recording's peak mel power. Time increases to the right and frequency
+increases upward. The timestamps in the headers refer to the input clips.
+The dashed boxes mark fixed intervals across the six rows.
+
+We transcribed the complete recordings with faster-whisper large-v3
+(English, beam size 5, FP16, word timestamps, no prompt). The code checks
+the token sequence against the original WER run before aligning it to
+the original GT script. GT itself has zero word edits in these four cases.
+We show the corresponding phrase from each track, with punctuation removed.
+We position each word at its estimated midpoint and move labels as little
+as possible to avoid overlaps. The CSV records the offsets in seconds.
+Red words mark substitutions. Red dashes mark words missing from the
+transcript. We place a dash between adjacent words as an edit marker.
+Whisper can miss an audible word, particularly a repetition.
+
+## Reproduce the current figure
+
+From the ACL paper directory in the persistent workspace, run these commands
+using the aligndit environment. The extraction reads the archived WAVs.
+It leaves all existing evaluation files unchanged.
+
+~~~bash
+root=/zjw524/projects/alignDiT_idea6
+results="$root/crossdub_eval/results_v4_margin100_listening1000"
+source "$results/scripts/env.sh"
+work="$PWD/build/mel-crossdub"
+mkdir -p "$work"
+CUDA_VISIBLE_DEVICES=2 python -B figures/mel/align_crossdub.py \
+  --release "$CROSSDUB_RELEASE" --results "$results" \
+  --whisper /zjw524/projects/data/faster-whisper-large-v3 \
+  --output "$work/selected.json" 674 652 65 894
+python -B figures/mel/plot_crossdub.py "$work/selected.json" "$work/figure"
+cp "$work/figure/Mel-Spectrogram.pdf" figures/
+~~~
+
+For a CPU redraw, unzip JointDub-Mel-analysis.zip and run this command
+inside it. The archive includes the 24 mel arrays, full word timestamps,
+displayed edits and source code. It excludes the WAVs and model weights.
+
+~~~bash
+python -B plot_crossdub.py figure/alignment.json redraw --maps figure/maps.npz
+~~~
+
+The tested versions are Python 3.10, Matplotlib 3.10.9, SciPy 1.15.3,
+NumPy 2.2.6, soundfile 0.13.1 and jiwer 3.1.0. Recomputing from the WAVs
+also uses librosa 0.9.2 and faster-whisper 0.10.1. Use a separate output
+directory for the earlier VoxDub plot described below.
+
+## Previous figure on VoxDub-EN-80h
 
 This two-column figure uses the same cross-speaker evaluation as Table 2.
 Each row shows one target video, its original soundtrack (GT) and six dubs.
@@ -7,7 +87,7 @@ left to right and the time labels refer to the start of the original clip.
 GT, JointDub and AlignDiT occupy adjacent columns for direct comparison.
 The stored arrays retain the model order in Table 2.
 
-## Examples
+### Examples
 
 | Panel | Manifest index | Target ID | Excerpt | Highlight |
 | --- | --- | --- | --- | --- |
@@ -26,7 +106,7 @@ reading order, from left to right and then top to bottom. Each is the full
 frame at the midpoint of one quarter of the displayed interval.
 Indices start at zero. Intervals include the start and exclude the end.
 
-## Redraw from the analysis archive
+### Redraw from the analysis archive
 
 Run this command from the unpacked archive with NumPy and Matplotlib.
 
@@ -41,7 +121,7 @@ and frame indices. **source/clips.csv** records file hashes, durations,
 padding and per-clip measurements. **source/summary.json** specifies the
 checkpoints by run directory, manifest hashes and system order.
 
-## Recompute from the recorded WAVs
+### Recompute from the recorded WAVs
 
 Run from the ACL paper directory with access to the original evaluation
 files. Both manifests and the media paths they reference must be available.
@@ -63,7 +143,7 @@ Use Python with assertions enabled. The original environment used Python
 Matplotlib 3.10.9 and OpenCV 4.13.0. The optional atlas shows all 200
 full clips in manifest order. The paper excerpts come from pages 159 and 3.
 
-## Signal processing
+### Signal processing
 
 The evaluator verifies all 1,400 mono PCM16 WAVs at 16 kHz against their
 recorded digests. It compares the inference inputs with the matching fields
