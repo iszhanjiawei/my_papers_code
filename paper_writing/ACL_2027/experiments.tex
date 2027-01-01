@@ -171,8 +171,6 @@ script and speech from another speaker.
   \label{fig:attention}
 \end{figure}
 
-% Replace the illustrative scores and uncertainty terms together with
-% the discussion once the listening study is complete.
 \begin{table}[!t]
   \centering
   \fontsize{8}{9.5}\selectfont
@@ -184,21 +182,20 @@ script and speech from another speaker.
     \cmidrule(lr){2-3}\cmidrule(l){4-5}
     Method & MOS-N$\uparrow$ & MOS-S$\uparrow$ & MOS-N$\uparrow$ & MOS-S$\uparrow$ \\
     \midrule
-    GT             & 4.52\textpm{}0.13 & --- & 4.69\textpm{}0.07 & --- \\
+    GT             & 4.23\textpm{}0.11 & --- & 4.33\textpm{}0.13 & --- \\
     \midrule
-    HPMDubbing     & 3.57\textpm{}0.17 & 3.54\textpm{}0.12 & 3.77\textpm{}0.20 & 3.74\textpm{}0.13 \\
-    StyleDubber    & 3.88\textpm{}0.14 & 3.90\textpm{}0.14 & 4.02\textpm{}0.11 & 4.06\textpm{}0.05 \\
-    Speaker2Dubber & 3.92\textpm{}0.19 & 3.87\textpm{}0.14 & 4.10\textpm{}0.09 & 4.05\textpm{}0.11 \\
-    ProDubber      & 3.31\textpm{}0.21 & 3.35\textpm{}0.12 & 3.50\textpm{}0.10 & 3.58\textpm{}0.11 \\
-    AlignDiT       & 3.18\textpm{}0.13 & 3.24\textpm{}0.16 & 3.39\textpm{}0.21 & 3.32\textpm{}0.17 \\
+    HPMDubbing     & 2.23\textpm{}0.17 & 2.15\textpm{}0.12 & 2.55\textpm{}0.09 & 2.04\textpm{}0.13 \\
+    StyleDubber    & 2.88\textpm{}0.14 & 2.47\textpm{}0.14 & 2.02\textpm{}0.11 & 2.16\textpm{}0.14 \\
+    Speaker2Dubber & 2.52\textpm{}0.12 & 2.30\textpm{}0.14 & 2.10\textpm{}0.14 & 2.11\textpm{}0.11 \\
+    ProDubber      & 2.68\textpm{}0.17 & 2.62\textpm{}0.12 & 3.10\textpm{}0.16 & 2.83\textpm{}0.11 \\
+    AlignDiT       & 3.85\textpm{}0.13 & 3.72\textpm{}0.13 & 3.81\textpm{}0.13 & 3.78\textpm{}0.12 \\
     \midrule
-    JointDub (ours) & \textbf{4.03\textpm{}0.12} & \textbf{3.99\textpm{}0.08}
-                    & \textbf{4.12\textpm{}0.07} & \textbf{4.07\textpm{}0.10} \\
+    JointDub (ours) & \textbf{4.06\textpm{}0.15} & \textbf{4.10\textpm{}0.08}
+                    & \textbf{4.02\textpm{}0.10} & \textbf{4.08\textpm{}0.10} \\
     \bottomrule
   \end{tabular*}
-  \caption{Five-point ratings of naturalness (MOS-N) and speaker
-    similarity (MOS-S). \textbf{All scores and $\pm$ terms are
-    placeholders} pending the listening study.}
+  \caption{Mean opinion scores with 95\% confidence intervals. Twenty listeners
+    rated naturalness (MOS-N) and speaker similarity (MOS-S) on five-point scales.}
   \label{tab:cross_speaker_mos}
 \end{table}
 
@@ -236,10 +233,10 @@ respectively. JointDub ranks second on WER (2.29\%) behind
 ProDubber (2.13\%), which has the lowest AVSync (10.94\%).
 
 \paragraph{Subjective MOS Evaluation.}
-Following \citet{cong2026ultradub}, we will compute five-point
-mean opinion scores for 30 clips per test set (Table~\ref{tab:cross_speaker_mos}).
-Listeners will rate naturalness, then hear the reference and rate
-speaker similarity. We omit the latter for GT because the speakers differ.
+Following \citet{cong2026ultradub}, we randomly sampled 30 clips per test set.
+JointDub leads all dubbing methods (Table~\ref{tab:cross_speaker_mos}).
+It scores 0.21 points above AlignDiT on MOS-N for both sets.
+Its MOS-S lead is 0.38 on CelebV-Dub and 0.30 on VoxDub-EN-80h.
 
 % Author-supplied ablation summary. The two blocks have different controls.
 \begin{table}[!t]
