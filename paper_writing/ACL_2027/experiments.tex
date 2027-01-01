@@ -3,9 +3,9 @@
 \label{sec:experiments}
 
 \begingroup
-% Keep at least three lines on either side of a column break.
-\clubpenalties 3 10000 10000 0
-\widowpenalties 3 10000 10000 0
+% Keep at least two lines on either side of a column break.
+\clubpenalties 2 10000 0
+\widowpenalties 2 10000 0
 
 \paragraph{Datasets.}
 We train and evaluate models separately on CelebV-Dub and VoxDub-EN-80h.
@@ -38,13 +38,12 @@ We transcribe speech with Whisper large-v3~\citep{radford2023whisper}
 error rate} (WER) counts substitutions, deletions, and
 insertions per 100 script words.
 
-For \emph{speaker similarity} (SPKSIM), we compare the dub with
-the reference using WavLM-Large and ECAPA-TDNN speaker
-embeddings~\citep{chen2022wavlm,desplanques2020ecapa}.
-For \emph{emotion similarity} (EMOSIM), we compare
-emotion2vec+ Large~\citep{ma2024emotion2vec}
-scores for the dub and the original speech. Both metrics
-average cosine similarity over clips.
+\emph{Speaker similarity} (SPKSIM) compares WavLM-Large and
+ECAPA-TDNN embeddings~\citep{chen2022wavlm,desplanques2020ecapa}
+of the dub and reference. We omit SPKSIM for ground truth (GT)
+because the speakers differ. \emph{Emotion similarity} (EMOSIM) compares
+emotion2vec+ Large~\citep{ma2024emotion2vec} scores for the dub
+and GT. Both average cosine similarity across clips.
 
 For \emph{audiovisual synchronization} (AVSync)~\citep{choi2025aligndit},
 we pair the same mouth video with the dub and the original speech.
@@ -150,23 +149,17 @@ learning rate of $5\times10^{-5}$. We report this checkpoint on
 CelebV-Dub and the checkpoint after 1,000 further AWM updates at
 $10^{-6}$ on VoxDub-EN-80h. For these updates, we use wav2vec~2.0
 CTC scores~\citep{baevski2020wav2vec} to adjust each advantage by at
-most 0.15 when all four dubs tie on WER. At inference, we use
-exponentially averaged weights and 32 Euler steps with a sway
-coefficient of $-1$. The guidance scale is 5 for text and reference
-speech jointly and 2 for video.
+most 0.15 when all four dubs tie on WER. We sample with
+exponentially averaged weights and 32 Euler steps (sway coefficient $-1$). We set the guidance scale
+to 5 for text and reference speech jointly and to 2 for video.
 
 \paragraph{Performance Evaluations.}
-We compare JointDub with HPMDubbing~\citep{cong2023hpmdubbing},
-StyleDubber~\citep{cong2024styledubber},
-Speaker2Dubber~\citep{zhang2024speaker2dubber},
-ProDubber~\citep{zhang2025produbber}, and
-AlignDiT~\citep{choi2025aligndit}. All use the same silent video,
+We compare JointDub with HPMDubbing \citep{cong2023hpmdubbing},
+StyleDubber \citep{cong2024styledubber},
+Speaker2Dubber \citep{zhang2024speaker2dubber},
+ProDubber \citep{zhang2025produbber}, and
+AlignDiT \citep{choi2025aligndit}. All use the same silent video,
 script and speech from another speaker.
-
-In Tables~\ref{tab:celebvdub_objective}--\ref{tab:crossdub_objective},
-the ground truth (GT) rows report WER on the original speech
-and self-similarities for EMOSIM and AVSync. We omit SPKSIM
-for GT because the reference speaker differs from the target speaker.
 
 \begin{figure}[!t]
   \centering
