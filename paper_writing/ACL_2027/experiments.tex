@@ -51,13 +51,13 @@ we pair the same mouth video with the dub and the original speech.
 We average the cosine similarity of their joint AV-HuBERT
 features~\citep{shi2022avhubert} over frames, then clips.
 
-% Use the same column order in all four-metric tables.
+% Keep the metric labels and scores at 8 pt across the benchmark tables.
 \newcommand{\metrichead}[1]{{\fontsize{8}{9.5}\selectfont #1}}
 
 % Keep the two benchmarks in one column with separate captions and link targets.
 \begin{table}[t]
   \centering
-  \small
+  \fontsize{8}{10}\selectfont
   \setlength{\tabcolsep}{2pt}
   \renewcommand{\arraystretch}{1.08}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lccc@{}}
@@ -83,9 +83,8 @@ features~\citep{shi2022avhubert} over frames, then clips.
   \vspace{\floatsep}
   \nextfloat
   \setlength{\tabcolsep}{1pt}
-  % Keep all four percentage units on the header line in one ACL column.
-  \newcommand{\percenthead}[2]{{\fontsize{7}{8.5}\selectfont
-    #1\,{\fontsize{6}{7}\selectfont(\%)}$#2$}}
+  % Keep the percentage units and their metric names at the same height.
+  \newcommand{\percenthead}[2]{\scalebox{.89}[1]{#1\,(\%)$#2$}}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
     Method & \percenthead{WER}{\downarrow} & \percenthead{SPKSIM}{\uparrow}
@@ -112,7 +111,7 @@ features~\citep{shi2022avhubert} over frames, then clips.
 % and JointDub, and EMOSIM for AlignDiT and JointDub.
 \begin{table}[!t]
   \centering
-  \small
+  \fontsize{8}{10}\selectfont
   \setlength{\tabcolsep}{1pt}
   \renewcommand{\arraystretch}{1.08}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
