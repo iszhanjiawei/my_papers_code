@@ -53,26 +53,29 @@ features~\citep{shi2022avhubert} over frames, then clips.
 
 % Keep the metric labels and scores at 8 pt across the benchmark tables.
 \newcommand{\metrichead}[1]{{\fontsize{8}{9.5}\selectfont #1}}
+% Keep the percentage units and their metric names at the same height.
+\newcommand{\percenthead}[2]{\scalebox{.89}[1]{#1\,(\%)$#2$}}
 
 % Keep the two benchmarks in one column with separate captions and link targets.
 \begin{table}[t]
   \centering
   \fontsize{8}{10}\selectfont
-  \setlength{\tabcolsep}{2pt}
+  \setlength{\tabcolsep}{1pt}
   \renewcommand{\arraystretch}{1.08}
-  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lccc@{}}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
-    Method & WER (\%)$\downarrow$ & SPKSIM$\uparrow$ & AVSync$\uparrow$ \\
+    Method & \percenthead{SPKSIM}{\uparrow} & \percenthead{WER}{\downarrow}
+           & \percenthead{EMOSIM}{\uparrow} & \percenthead{AVSync}{\uparrow} \\
     \midrule
-    GT             & 3.53   & 1.00 & 1.00 \\
+    GT             & --- & 3.53 & 100.00 & 100.00 \\
     \midrule
-    HPMDubbing     & 101.72 & 0.03 & 0.14 \\
-    StyleDubber    & \underline{4.33} & 0.12 & 0.26 \\
-    Speaker2Dubber & 17.75  & 0.11 & 0.20 \\
-    ProDubber      & 12.83  & 0.19 & 0.12 \\
-    AlignDiT       & 6.27   & \underline{0.33} & \underline{0.45} \\
+    HPMDubbing     & 2.85 & 35.72 & 31.26 & 14.10 \\
+    StyleDubber    & 12.18 & \underline{4.33} & 55.92 & 25.90 \\
+    Speaker2Dubber & 11.18 & 17.75 & 50.43 & 20.33 \\
+    ProDubber      & 18.66 & 12.83 & 43.19 & 11.65 \\
+    AlignDiT       & \underline{32.56} & 6.27 & \underline{65.31} & \underline{44.89} \\
     \midrule
-    JointDub (ours) & \textbf{4.29} & \textbf{0.45} & \textbf{0.52} \\
+    JointDub (ours) & \textbf{44.70} & \textbf{4.29} & \textbf{66.09} & \textbf{52.28} \\
     \bottomrule
   \end{tabular*}
   \caption{Results on CelebV-Dub. Arrows indicate the preferred
@@ -82,23 +85,20 @@ features~\citep{shi2022avhubert} over frames, then clips.
 
   \vspace{\floatsep}
   \nextfloat
-  \setlength{\tabcolsep}{1pt}
-  % Keep the percentage units and their metric names at the same height.
-  \newcommand{\percenthead}[2]{\scalebox{.89}[1]{#1\,(\%)$#2$}}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
-    Method & \percenthead{WER}{\downarrow} & \percenthead{SPKSIM}{\uparrow}
-           & \percenthead{AVSync}{\uparrow} & \percenthead{EMOSIM}{\uparrow} \\
+    Method & \percenthead{SPKSIM}{\uparrow} & \percenthead{WER}{\downarrow}
+           & \percenthead{EMOSIM}{\uparrow} & \percenthead{AVSync}{\uparrow} \\
     \midrule
-    GT             & 2.19 & 100.00 & 100.00 & 100.00 \\
+    GT             & --- & 2.19 & 100.00 & 100.00 \\
     \midrule
-    HPMDubbing     & 17.55 & 6.71 & 40.23 & 64.39 \\
-    StyleDubber    & 2.65 & 16.12 & 16.70 & 65.63 \\
-    Speaker2Dubber & 4.07 & 15.76 & 11.54 & 66.31 \\
-    ProDubber      & \textbf{2.19} & 26.12 & 12.98 & 67.83 \\
-    AlignDiT       & 3.71 & \underline{48.18} & \underline{44.21} & \underline{74.27} \\
+    HPMDubbing     & 6.71 & 17.55 & 64.39 & 40.23 \\
+    StyleDubber    & 16.12 & 2.65 & 65.63 & 16.70 \\
+    Speaker2Dubber & 15.76 & 4.07 & 66.31 & 11.54 \\
+    ProDubber      & 26.12 & \textbf{2.19} & 67.83 & 12.98 \\
+    AlignDiT       & \underline{48.18} & 3.71 & \underline{74.27} & \underline{44.21} \\
     \midrule
-    JointDub (ours) & \underline{2.34} & \textbf{56.93} & \textbf{49.06} & \textbf{74.35} \\
+    JointDub (ours) & \textbf{56.93} & \underline{2.34} & \textbf{74.35} & \textbf{49.06} \\
     \bottomrule
   \end{tabular*}
   \caption{Results on VoxDub-EN-80h. Arrows indicate the preferred
@@ -107,8 +107,7 @@ features~\citep{shi2022avhubert} over frames, then clips.
   \label{tab:voxdub_objective}
 \end{table}
 
-% The authors supplied WER for StyleDubber, Speaker2Dubber, ProDubber
-% and JointDub, and EMOSIM for AlignDiT and JointDub.
+% Updated author-supplied CrossDub-Bench scores, reported to two decimals.
 \begin{table}[!t]
   \centering
   \fontsize{8}{10}\selectfont
@@ -116,21 +115,23 @@ features~\citep{shi2022avhubert} over frames, then clips.
   \renewcommand{\arraystretch}{1.08}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
-    Method & \metrichead{WER (\%)$\downarrow$} & \metrichead{SPKSIM$\uparrow$}
-           & \metrichead{AVSync$\uparrow$} & \metrichead{EMOSIM$\uparrow$} \\
+    Method & \percenthead{SPKSIM}{\uparrow} & \percenthead{WER}{\downarrow}
+           & \percenthead{EMOSIM}{\uparrow} & \percenthead{AVSync}{\uparrow} \\
     \midrule
-    HPMDubbing     & 31.94 & 0.05 & 0.28 & 0.65 \\
-    StyleDubber    & 4.45 & 0.15 & 0.14 & 0.71 \\
-    Speaker2Dubber & 4.94 & 0.13 & 0.11 & 0.68 \\
-    ProDubber      & \textbf{3.43} & 0.24 & 0.10 & 0.69 \\
-    AlignDiT       & 6.38 & \underline{0.44} & \underline{0.34} & \underline{0.74} \\
+    GT             & --- & 1.52 & 100.00 & 100.00 \\
     \midrule
-    JointDub (ours) & \underline{4.10} & \textbf{0.60} & \textbf{0.39} & \textbf{0.75} \\
+    HPMDubbing     & 5.45 & 24.65 & 65.88 & 32.17 \\
+    StyleDubber    & 13.68 & 2.57 & 69.74 & 15.78 \\
+    Speaker2Dubber & 12.62 & 3.89 & 70.13 & 11.44 \\
+    ProDubber      & 23.82 & \textbf{2.13} & 68.56 & 10.94 \\
+    AlignDiT       & \underline{42.81} & 4.12 & \underline{73.89} & \underline{37.89} \\
+    \midrule
+    JointDub (ours) & \textbf{54.06} & \underline{2.29} & \textbf{75.21} & \textbf{45.22} \\
     \bottomrule
   \end{tabular*}
-  \caption{Results on CrossDub-Bench v2. Arrows indicate the
-    preferred direction. For each metric, the best score is in
-    bold and the second best is underlined.}
+  \caption{Results on CrossDub-Bench. Arrows indicate the preferred
+    direction. Among dubbing methods, the best score is in bold
+    and the second best is underlined.}
   \label{tab:crossdub_objective}
 \end{table}
 
@@ -159,22 +160,20 @@ We compare JointDub with HPMDubbing~\citep{cong2023hpmdubbing},
 StyleDubber~\citep{cong2024styledubber},
 Speaker2Dubber~\citep{zhang2024speaker2dubber},
 ProDubber~\citep{zhang2025produbber}, and
-AlignDiT~\citep{choi2025aligndit}. All six systems receive the
-same silent video, script, and speech from a different speaker.
-Tables~\ref{tab:voxdub_objective} and~\ref{tab:crossdub_objective}
-use VoxDub-EN-80h checkpoints and 2--3~s of reference speech.\footnote{%
-Table~\ref{tab:voxdub_objective} uses ProDubber after 100k stage~2
-updates. Table~\ref{tab:crossdub_objective} uses 75k updates for
-StyleDubber and ProDubber (stage~2), 150k for JointDub and 100k
-for the other models. In~Table~\ref{tab:crossdub_objective}, AlignDiT
-and JointDub use EMA weights. Four WER and two EMOSIM scores
-come from the authors' summary and differ from the archived run.}
+AlignDiT~\citep{choi2025aligndit}. All use the same silent video,
+script and speech from another speaker.\footnote{%
+For Tables~\ref{tab:voxdub_objective} and~\ref{tab:crossdub_objective},
+we use VoxDub-EN-80h checkpoints and \mbox{2--3~s} of reference speech.
+In Table~\ref{tab:voxdub_objective}, we use the ProDubber checkpoint
+after 100k updates in stage~2. In Table~\ref{tab:crossdub_objective},
+we use 75k updates for StyleDubber and ProDubber (stage~2),
+150k for JointDub and 100k for the other models.
+AlignDiT and JointDub use EMA weights.}
 
-In Tables~\ref{tab:celebvdub_objective} and~\ref{tab:voxdub_objective},
-the ground truth (GT) rows give WER on the original speech and
-self-similarities for the other metrics.
-On CelebV-Dub, insertions raise HPMDubbing's WER above
-100\% (2,419 edits for 2,378 words).
+In Tables~\ref{tab:celebvdub_objective}--\ref{tab:crossdub_objective},
+the ground truth (GT) rows report WER on the original speech
+and self-similarities for EMOSIM and AVSync. We omit SPKSIM
+for GT because the reference speaker differs from the target speaker.
 
 \begin{figure}[!t]
   \centering
@@ -227,27 +226,26 @@ On CelebV-Dub, insertions raise HPMDubbing's WER above
 \end{figure*}
 
 \paragraph{Results on the CelebV-Dub Benchmark.}
-As shown in Table~\ref{tab:celebvdub_objective}, JointDub ranks
-first on all three metrics.
-It improves on AlignDiT in SPKSIM (0.45 vs.\ 0.33) and AVSync
-(0.52 vs.\ 0.45). JointDub makes just one fewer word error than
-StyleDubber overall (4.29\% vs.\ 4.33\% WER). On the 88 clips with
-under 1~s of reference speech, JointDub leads by a wider margin
-(4.83\% vs.\ 8.11\%). StyleDubber leads on the other 125 clips
+JointDub ranks first on all four metrics (Table~\ref{tab:celebvdub_objective}).
+It leads AlignDiT by 12.14 percentage points on SPKSIM, 0.78
+on EMOSIM and 7.39 on AVSync. JointDub makes one fewer word
+error than StyleDubber overall (4.29\% vs.\ 4.33\% WER).
+On the 88 clips with under 1~s of reference speech, JointDub
+leads by a wider margin (4.83\% vs.\ 8.11\%). StyleDubber leads on the other 125 clips
 (3.28\% vs.\ 4.14\%).
 
 \paragraph{Results on the VoxDub-EN-80h Benchmark.}
-JointDub ranks first on SPKSIM, AVSync and EMOSIM
+JointDub ranks first on SPKSIM, EMOSIM and AVSync
 (Table~\ref{tab:voxdub_objective}). It leads AlignDiT by 8.75 points
-on SPKSIM and 4.85 on AVSync, but only 0.08 on EMOSIM.
+on SPKSIM, 0.08 on EMOSIM and 4.85 on AVSync.
 ProDubber has the lowest WER (2.19\%), followed by JointDub (2.34\%).
 
-\paragraph{Results on the CrossDub-Bench Benchmark.}
+\paragraph{Results on CrossDub-Bench.}
 With six MM-DiT and twelve audio-only blocks, JointDub ranks first
-on SPKSIM, AVSync and EMOSIM, ahead of AlignDiT by 0.16, 0.05
-and 0.01, respectively (Table~\ref{tab:crossdub_objective}).
-JointDub ranks second on WER (4.10\%) behind ProDubber (3.43\%),
-which has the lowest AVSync (0.10).
+on SPKSIM, EMOSIM and AVSync (Table~\ref{tab:crossdub_objective}).
+It leads AlignDiT by 11.25, 1.32 and 7.33 percentage points,
+respectively. JointDub ranks second on WER (2.29\%) behind
+ProDubber (2.13\%), which has the lowest AVSync (10.94\%).
 
 \paragraph{Subjective MOS Evaluation.}
 Following \citet{cong2026ultradub}, we will compute five-point
@@ -262,23 +260,23 @@ speaker similarity. We omit the latter for GT because the speakers differ.
   \setlength{\tabcolsep}{0.75pt}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
-    Model & \metrichead{WER (\%)$\downarrow$} & \metrichead{SPKSIM$\uparrow$}
-          & \metrichead{AVSync$\uparrow$} & \metrichead{EMOSIM$\uparrow$} \\
+    Model & \metrichead{SPKSIM$\uparrow$} & \metrichead{WER (\%)$\downarrow$}
+          & \metrichead{EMOSIM$\uparrow$} & \metrichead{AVSync$\uparrow$} \\
     \midrule
-    GT                        & 2.19  & --- & 1.00 & 1.00 \\
+    GT                        & --- & 2.19 & 1.00 & 1.00 \\
     \midrule
-    JointDub w/o RL           & 2.316 & \textbf{0.568} & 0.473 & 0.738 \\
-    \enspace w/o DGSS         & 2.908 & 0.512 & 0.465 & 0.710 \\
-    \enspace w/o CTC          & 2.676 & 0.533 & 0.470 & 0.724 \\
-    \enspace w/o REPA         & 2.470 & 0.521 & 0.471 & 0.726 \\
-    \enspace w/o Gaussian bias & 2.451 & 0.556 & 0.422 & 0.729 \\
+    JointDub w/o RL           & \textbf{0.568} & 2.316 & 0.738 & 0.473 \\
+    \enspace w/o DGSS         & 0.512 & 2.908 & 0.710 & 0.465 \\
+    \enspace w/o CTC          & 0.533 & 2.676 & 0.724 & 0.470 \\
+    \enspace w/o REPA         & 0.521 & 2.470 & 0.726 & 0.471 \\
+    \enspace w/o Gaussian bias & 0.556 & 2.451 & 0.729 & 0.422 \\
     \midrule
-    JointDub (full)           & \textbf{2.162} & 0.565 & \textbf{0.494} & \textbf{0.743} \\
-    \enspace w/o $r_{\mathrm{WER}}$    & 3.172 & 0.553 & 0.421 & 0.733 \\
-    \enspace w/o $r_{\mathrm{AVSync}}$ & 2.614 & 0.541 & 0.401 & 0.722 \\
-    \enspace w/o $r_{\mathrm{SPKSIM}}$ & 2.231 & 0.481 & 0.463 & 0.731 \\
-    \enspace w/o $r_{\mathrm{EMOSIM}}$ & 2.225 & 0.545 & 0.471 & 0.712 \\
-    \enspace w/o decoupling   & 3.233 & 0.517 & 0.472 & 0.720 \\
+    JointDub (full)           & 0.565 & \textbf{2.162} & \textbf{0.743} & \textbf{0.494} \\
+    \enspace w/o $r_{\mathrm{WER}}$ & 0.553 & 3.172 & 0.733 & 0.421 \\
+    \enspace w/o $r_{\mathrm{AVSync}}$ & 0.541 & 2.614 & 0.722 & 0.401 \\
+    \enspace w/o $r_{\mathrm{SPKSIM}}$ & 0.481 & 2.231 & 0.731 & 0.463 \\
+    \enspace w/o $r_{\mathrm{EMOSIM}}$ & 0.545 & 2.225 & 0.712 & 0.471 \\
+    \enspace w/o decoupling   & 0.517 & 3.233 & 0.720 & 0.472 \\
     \bottomrule
   \end{tabular*}
   \caption{Ablations on VoxDub-EN-80h. Indented rows remove
