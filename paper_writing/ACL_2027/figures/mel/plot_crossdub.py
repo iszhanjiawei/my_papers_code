@@ -29,7 +29,7 @@ PHRASES = {674: (0, 5), 652: (8, 14), 65: (10, 15), 894: (8, 12)}
 STEM = "Mel-Spectrogram"
 WIDTH_MM = 160
 WIDTH = WIDTH_MM / 25.4 * 72
-LEFT, RIGHT, GUTTER = 55.5, 1, 5.5
+LEFT, RIGHT, GUTTER = 17.5, 1, 5.5
 COL = (WIDTH - LEFT - RIGHT - 3 * GUTTER) / 4
 HEADER, ROW, SPEC = 14, 35.5, 23.5
 HEIGHT = HEADER + len(RUNS) * ROW - 1
@@ -93,6 +93,7 @@ def plot(data, maps, out):
     fig = plt.figure(figsize=(WIDTH/72, HEIGHT/72), dpi=600)
     renderer = fig.canvas.get_renderer()
     audit = []
+    previous_label_bottom = HEIGHT
     for col, (number, _, start, stop, highlights) in enumerate(EXAMPLES):
         x = LEFT + col * (COL + GUTTER)
         scale = COL / (stop - start)
@@ -104,9 +105,15 @@ def plot(data, maps, out):
         for row, name in enumerate(RUNS):
             y = HEIGHT - HEADER - row*ROW - SPEC
             if col == 0:
-                tag = text(fig, LEFT-4, y + SPEC/2, name, fontsize=6.9,
-                           weight="bold", ha="right")
-                assert tag.get_window_extent(renderer).x0 > 1
+                # Wrap only the display label. Keep the run and audit keys intact.
+                label = "Speaker2\nDubber" if name == "Speaker2Dubber" else name
+                tag = text(fig, LEFT/2, y + SPEC/2, label, fontsize=6.4,
+                           weight="bold", ha="center", multialignment="center",
+                           rotation=90, linespacing=1.32)
+                bounds = tag.get_window_extent(renderer).extents * 72 / fig.dpi
+                x0, y0, x1, y1 = bounds
+                assert 0 < x0 < x1 < LEFT-1 and 0 < y0 < y1 < previous_label_bottom-2
+                previous_label_bottom = y0
             ax = fig.add_axes([x/WIDTH, y/HEIGHT, COL/WIDTH, SPEC/HEIGHT])
             ax.set_axis_off()
             ax.imshow(maps[f"{number}_{name}"], origin="lower", cmap="viridis",
