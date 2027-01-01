@@ -51,7 +51,7 @@ we pair the same mouth video with the dub and the original speech.
 We average the cosine similarity of their joint AV-HuBERT
 features~\citep{shi2022avhubert} over frames, then clips.
 
-% Use the same column order and header size in all four-metric tables.
+% Use the same column order in all four-metric tables.
 \newcommand{\metrichead}[1]{{\fontsize{8}{9.5}\selectfont #1}}
 
 % Keep the two benchmarks in one column with separate captions and link targets.
@@ -83,20 +83,23 @@ features~\citep{shi2022avhubert} over frames, then clips.
   \vspace{\floatsep}
   \nextfloat
   \setlength{\tabcolsep}{1pt}
+  % Keep all four percentage units on the header line in one ACL column.
+  \newcommand{\percenthead}[2]{{\fontsize{7}{8.5}\selectfont
+    #1\,{\fontsize{6}{7}\selectfont(\%)}$#2$}}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
-    Method & \metrichead{WER$\downarrow$} & \metrichead{SPKSIM$\uparrow$}
-           & \metrichead{AVSync$\uparrow$} & \metrichead{EMOSIM$\uparrow$} \\
+    Method & \percenthead{WER}{\downarrow} & \percenthead{SPKSIM}{\uparrow}
+           & \percenthead{AVSync}{\uparrow} & \percenthead{EMOSIM}{\uparrow} \\
     \midrule
-    GT             & 2.19\% & 100.00\% & 100.00\% & 100.00\% \\
+    GT             & 2.19 & 100.00 & 100.00 & 100.00 \\
     \midrule
-    HPMDubbing     & 17.55\% & 6.71\% & 40.23\% & 64.39\% \\
-    StyleDubber    & 2.65\% & 16.12\% & 16.70\% & 65.63\% \\
-    Speaker2Dubber & 4.07\% & 15.76\% & 11.54\% & 66.31\% \\
-    ProDubber      & \textbf{2.19\%} & 26.12\% & 12.98\% & 67.83\% \\
-    AlignDiT       & 3.71\% & \underline{48.18\%} & \underline{44.21\%} & \underline{74.27\%} \\
+    HPMDubbing     & 17.55 & 6.71 & 40.23 & 64.39 \\
+    StyleDubber    & 2.65 & 16.12 & 16.70 & 65.63 \\
+    Speaker2Dubber & 4.07 & 15.76 & 11.54 & 66.31 \\
+    ProDubber      & \textbf{2.19} & 26.12 & 12.98 & 67.83 \\
+    AlignDiT       & 3.71 & \underline{48.18} & \underline{44.21} & \underline{74.27} \\
     \midrule
-    JointDub (ours) & \underline{2.34\%} & \textbf{56.93\%} & \textbf{49.06\%} & \textbf{74.35\%} \\
+    JointDub (ours) & \underline{2.34} & \textbf{56.93} & \textbf{49.06} & \textbf{74.35} \\
     \bottomrule
   \end{tabular*}
   \caption{Results on VoxDub-EN-80h. Arrows indicate the preferred
