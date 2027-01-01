@@ -51,6 +51,9 @@ we pair the same mouth video with the dub and the original speech.
 We average the cosine similarity of their joint AV-HuBERT
 features~\citep{shi2022avhubert} over frames, then clips.
 
+% Use the same column order and header size in all four-metric tables.
+\newcommand{\metrichead}[1]{{\fontsize{8}{9.5}\selectfont #1}}
+
 % Keep the two benchmarks in one column with separate captions and link targets.
 \begin{table}[t]
   \centering
@@ -79,30 +82,28 @@ features~\citep{shi2022avhubert} over frames, then clips.
 
   \vspace{\floatsep}
   \nextfloat
-  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lccc@{}}
+  \setlength{\tabcolsep}{1pt}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
-    Method & WER (\%)$\downarrow$ & SPKSIM$\uparrow$ & AVSync$\uparrow$ \\
+    Method & \metrichead{WER (\%)$\downarrow$} & \metrichead{SPKSIM$\uparrow$}
+           & \metrichead{AVSync$\uparrow$} & \metrichead{EMOSIM$\uparrow$} \\
     \midrule
-    GT             & 2.19 & 1.00 & 1.00 \\
+    GT             & 2.19 & 100 & 100 & 100 \\
     \midrule
-    HPMDubbing     & 17.55 & 0.07 & 0.40 \\
-    StyleDubber    & 2.65 & 0.16 & 0.17 \\
-    Speaker2Dubber & 4.07 & 0.16 & 0.12 \\
-    ProDubber      & \underline{2.19} & 0.26 & 0.13 \\
-    AlignDiT       & 3.71 & \underline{0.48} & \underline{0.44} \\
+    HPMDubbing     & 17.55 & 6.712 & 40.23 & 64.39 \\
+    StyleDubber    & 2.65 & 16.12 & 16.70 & 65.63 \\
+    Speaker2Dubber & 4.07 & 15.76 & 11.54 & 66.31 \\
+    ProDubber      & \textbf{2.19} & 26.12 & 12.98 & 67.83 \\
+    AlignDiT       & 3.71 & \underline{48.18} & \underline{44.21} & \underline{74.27} \\
     \midrule
-    % Updated AVSync of 0.494 is reported to three decimals in the ablation table.
-    JointDub (ours) & \textbf{2.16} & \textbf{0.56} & \textbf{0.49} \\
+    JointDub (ours) & \underline{2.34} & \textbf{56.93} & \textbf{49.06} & \textbf{74.35} \\
     \bottomrule
   \end{tabular*}
-  \caption{Results on VoxDub-EN-80h. Arrows indicate the preferred
-    direction. Among dubbing methods, the best score is in bold
-    and the second best is underlined.}
+  \caption{Results on VoxDub-EN-80h (all scores in \%). Arrows
+    indicate the preferred direction. The best dubbing score is
+    in bold and the second best is underlined.}
   \label{tab:voxdub_objective}
 \end{table}
-
-% Use the same column headings in both four-metric tables.
-\newcommand{\metrichead}[1]{{\fontsize{8}{9.5}\selectfont #1}}
 
 % The authors supplied WER for StyleDubber, Speaker2Dubber, ProDubber
 % and JointDub, and EMOSIM for AlignDiT and JointDub.
@@ -169,7 +170,7 @@ come from the authors' summary and differ from the archived run.}
 
 In Tables~\ref{tab:celebvdub_objective} and~\ref{tab:voxdub_objective},
 the ground truth (GT) rows give WER on the original speech and
-self-similarities for SPKSIM and AVSync.
+self-similarities for the other metrics.
 On CelebV-Dub, insertions raise HPMDubbing's WER above
 100\% (2,419 edits for 2,378 words).
 
@@ -234,11 +235,10 @@ under 1~s of reference speech, JointDub leads by a wider margin
 (3.28\% vs.\ 4.14\%).
 
 \paragraph{Results on the VoxDub-EN-80h Benchmark.}
-Across 3,886 words, Whisper makes one fewer error on JointDub
-than on ProDubber or GT (2.16\% vs.\ 2.19\% WER,
-Table~\ref{tab:voxdub_objective}). Compared with ProDubber, JointDub
-raises SPKSIM from 0.26 to 0.56 and AVSync from 0.13 to 0.49.
-It also leads AlignDiT by 0.08 and 0.05 on these metrics.
+JointDub ranks first on SPKSIM, AVSync and EMOSIM
+(Table~\ref{tab:voxdub_objective}). It leads AlignDiT by 8.75 points
+on SPKSIM and 4.85 on AVSync, but only 0.08 on EMOSIM.
+ProDubber has the lowest WER (2.19\%), followed by JointDub (2.34\%).
 
 \paragraph{Results on the CrossDub-Bench Benchmark.}
 With six MM-DiT and twelve audio-only blocks, JointDub ranks first
