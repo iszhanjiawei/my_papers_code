@@ -72,9 +72,9 @@ features~\citep{shi2022avhubert} over frames, then clips.
     JointDub (ours) & \textbf{4.29} & \textbf{0.45} & \textbf{0.52} \\
     \bottomrule
   \end{tabular*}
-  \caption{CelebV-Dub (213 clips). Bold and underlining mark
-    the best and second-best dubbing systems. Insertions can raise
-    WER above 100\%, as in HPMDubbing (2,419 edits for 2,378 words).}
+  \caption{Results on CelebV-Dub. Arrows indicate the preferred
+    direction. Among dubbing methods, the best score is in bold
+    and the second best is underlined.}
   \label{tab:celebvdub_objective}
 
   \vspace{\floatsep}
@@ -95,10 +95,9 @@ features~\citep{shi2022avhubert} over frames, then clips.
     JointDub (ours) & \textbf{2.16} & \textbf{0.56} & \textbf{0.49} \\
     \bottomrule
   \end{tabular*}
-  \caption{VoxDub-EN-80h (200 clips, 2--3~s of reference speech).
-    For ProDubber, we use the checkpoint after 100,000 updates
-    in the second training stage. Bold and underlining follow
-    Table~\ref{tab:celebvdub_objective}.}
+  \caption{Results on VoxDub-EN-80h. Arrows indicate the preferred
+    direction. Among dubbing methods, the best score is in bold
+    and the second best is underlined.}
   \label{tab:voxdub_objective}
 \end{table}
 
@@ -126,13 +125,9 @@ features~\citep{shi2022avhubert} over frames, then clips.
     JointDub (ours) & \underline{4.10} & \textbf{0.60} & \textbf{0.39} & \textbf{0.75} \\
     \bottomrule
   \end{tabular*}
-  \caption{CrossDub-Bench v2 (1,000 clips). All models use
-    VoxDub-EN-80h checkpoints. We use 75k updates for StyleDubber
-    and ProDubber (stage 2), 150k for JointDub and 100k for
-    the other models. AlignDiT and JointDub use EMA weights.
-    Four WER and two EMOSIM scores come from the authors'
-    summary and differ from the archived run. Bold and
-    underlining follow Table~\ref{tab:celebvdub_objective}.}
+  \caption{Results on CrossDub-Bench v2. Arrows indicate the
+    preferred direction. For each metric, the best score is in
+    bold and the second best is underlined.}
   \label{tab:crossdub_objective}
 \end{table}
 
@@ -163,10 +158,20 @@ Speaker2Dubber~\citep{zhang2024speaker2dubber},
 ProDubber~\citep{zhang2025produbber}, and
 AlignDiT~\citep{choi2025aligndit}. All six systems receive the
 same silent video, script, and speech from a different speaker.
+Tables~\ref{tab:voxdub_objective} and~\ref{tab:crossdub_objective}
+use VoxDub-EN-80h checkpoints and 2--3~s of reference speech.\footnote{%
+Table~\ref{tab:voxdub_objective} uses ProDubber after 100k stage~2
+updates. Table~\ref{tab:crossdub_objective} uses 75k updates for
+StyleDubber and ProDubber (stage~2), 150k for JointDub and 100k
+for the other models. In~Table~\ref{tab:crossdub_objective}, AlignDiT
+and JointDub use EMA weights. Four WER and two EMOSIM scores
+come from the authors' summary and differ from the archived run.}
 
 In Tables~\ref{tab:celebvdub_objective} and~\ref{tab:voxdub_objective},
 the ground truth (GT) rows give WER on the original speech and
-self-similarities for the reference voice and original audiovisual pair.
+self-similarities for SPKSIM and AVSync.
+On CelebV-Dub, insertions raise HPMDubbing's WER above
+100\% (2,419 edits for 2,378 words).
 
 \begin{figure}[!t]
   \centering
