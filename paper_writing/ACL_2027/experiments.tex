@@ -85,23 +85,23 @@ features~\citep{shi2022avhubert} over frames, then clips.
   \setlength{\tabcolsep}{1pt}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
-    Method & \metrichead{WER (\%)$\downarrow$} & \metrichead{SPKSIM$\uparrow$}
+    Method & \metrichead{WER$\downarrow$} & \metrichead{SPKSIM$\uparrow$}
            & \metrichead{AVSync$\uparrow$} & \metrichead{EMOSIM$\uparrow$} \\
     \midrule
-    GT             & 2.19 & 100 & 100 & 100 \\
+    GT             & 2.19\% & 100.00\% & 100.00\% & 100.00\% \\
     \midrule
-    HPMDubbing     & 17.55 & 6.712 & 40.23 & 64.39 \\
-    StyleDubber    & 2.65 & 16.12 & 16.70 & 65.63 \\
-    Speaker2Dubber & 4.07 & 15.76 & 11.54 & 66.31 \\
-    ProDubber      & \textbf{2.19} & 26.12 & 12.98 & 67.83 \\
-    AlignDiT       & 3.71 & \underline{48.18} & \underline{44.21} & \underline{74.27} \\
+    HPMDubbing     & 17.55\% & 6.71\% & 40.23\% & 64.39\% \\
+    StyleDubber    & 2.65\% & 16.12\% & 16.70\% & 65.63\% \\
+    Speaker2Dubber & 4.07\% & 15.76\% & 11.54\% & 66.31\% \\
+    ProDubber      & \textbf{2.19\%} & 26.12\% & 12.98\% & 67.83\% \\
+    AlignDiT       & 3.71\% & \underline{48.18\%} & \underline{44.21\%} & \underline{74.27\%} \\
     \midrule
-    JointDub (ours) & \underline{2.34} & \textbf{56.93} & \textbf{49.06} & \textbf{74.35} \\
+    JointDub (ours) & \underline{2.34\%} & \textbf{56.93\%} & \textbf{49.06\%} & \textbf{74.35\%} \\
     \bottomrule
   \end{tabular*}
-  \caption{Results on VoxDub-EN-80h (all scores in \%). Arrows
-    indicate the preferred direction. The best dubbing score is
-    in bold and the second best is underlined.}
+  \caption{Results on VoxDub-EN-80h. Arrows indicate the preferred
+    direction. Among dubbing methods, the best score is in bold
+    and the second best is underlined.}
   \label{tab:voxdub_objective}
 \end{table}
 
