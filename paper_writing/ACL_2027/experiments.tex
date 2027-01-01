@@ -174,13 +174,15 @@ script and speech from another speaker.
 \begin{table}[!t]
   \centering
   \fontsize{8}{9.5}\selectfont
-  \setlength{\tabcolsep}{1pt}
+  \setlength{\tabcolsep}{4pt}
   \renewcommand{\arraystretch}{1.15}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
-    & \multicolumn{2}{c}{CelebV-Dub} & \multicolumn{2}{c}{VoxDub-EN-80h} \\
-    \cmidrule(lr){2-3}\cmidrule(l){4-5}
-    Method & MOS-N$\uparrow$ & MOS-S$\uparrow$ & MOS-N$\uparrow$ & MOS-S$\uparrow$ \\
+    \multicolumn{1}{@{}c|}{Dataset} & \multicolumn{2}{c|}{CelebV-Dub}
+      & \multicolumn{2}{c@{}}{VoxDub-EN-80h} \\
+    \midrule
+    \multicolumn{1}{@{}c|}{Methods} & MOS-N$\uparrow$ & \multicolumn{1}{c|}{MOS-S$\uparrow$}
+      & MOS-N$\uparrow$ & MOS-S$\uparrow$ \\
     \midrule
     GT             & 4.23\textpm{}0.11 & --- & 4.33\textpm{}0.13 & --- \\
     \midrule
