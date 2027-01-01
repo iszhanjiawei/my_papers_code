@@ -50,10 +50,8 @@ we pair the same mouth video with the dub and the original speech.
 We average the cosine similarity of their joint AV-HuBERT
 features~\citep{shi2022avhubert} over frames, then clips.
 
-% Keep the metric labels and scores at 8 pt across the benchmark tables.
-\newcommand{\metrichead}[1]{{\fontsize{8}{9.5}\selectfont #1}}
 % Keep the percentage units and their metric names at the same height.
-\newcommand{\percenthead}[2]{\scalebox{.89}[1]{#1\,(\%)$#2$}}
+\newcommand{\percenthead}[3][.89]{\scalebox{#1}[1]{#2\,(\%)$#3$}}
 
 % Keep the two benchmarks in one column with separate captions and link targets.
 \begin{table}[t]
@@ -238,36 +236,36 @@ Table~\ref{tab:cross_speaker_mos} reports means with 95\% confidence intervals.
 JointDub leads AlignDiT by 0.21 on MOS-N for both sets
 and by 0.30--0.38 on MOS-S.
 
-% Author-supplied ablation summary. The two blocks have different controls.
+% The supervised and RL ablations use different controls.
 \begin{table}[!t]
   \centering
-  \footnotesize
+  \fontsize{8}{10}\selectfont
   \setlength{\tabcolsep}{0.75pt}
   \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
     \toprule
-    Model & \metrichead{SPKSIM$\uparrow$} & \metrichead{WER (\%)$\downarrow$}
-          & \metrichead{EMOSIM$\uparrow$} & \metrichead{AVSync$\uparrow$} \\
+    Model & \percenthead[.84]{SPKSIM}{\uparrow} & \percenthead[.84]{WER}{\downarrow}
+          & \percenthead[.84]{EMOSIM}{\uparrow} & \percenthead[.84]{AVSync}{\uparrow} \\
     \midrule
-    GT                        & --- & 2.19 & 1.00 & 1.00 \\
+    GT                        & --- & 1.52 & 100.00 & 100.00 \\
     \midrule
-    JointDub w/o RL           & \textbf{0.568} & 2.316 & 0.738 & 0.473 \\
-    \enspace w/o DGSS         & 0.512 & 2.908 & 0.710 & 0.465 \\
-    \enspace w/o CTC          & 0.533 & 2.676 & 0.724 & 0.470 \\
-    \enspace w/o REPA         & 0.521 & 2.470 & 0.726 & 0.471 \\
-    \enspace w/o Gaussian bias & 0.556 & 2.451 & 0.729 & 0.422 \\
+    \textbf{JointDub w/o RL}  & 51.89 & 2.55 & 75.09 & 42.18 \\
+    \enspace w/o DGSS         & 48.53 & 3.54 & 73.12 & 42.15 \\
+    \enspace w/o CTC          & 50.22 & 3.13 & 74.14 & 41.87 \\
+    \enspace w/o REPA         & 49.12 & 3.26 & 73.68 & 41.33 \\
+    \enspace w/o Gaussian bias & 51.63 & 2.61 & 72.90 & 39.12 \\
     \midrule
-    JointDub (full)           & 0.565 & \textbf{2.162} & \textbf{0.743} & \textbf{0.494} \\
-    \enspace w/o $r_{\mathrm{WER}}$ & 0.553 & 3.172 & 0.733 & 0.421 \\
-    \enspace w/o $r_{\mathrm{AVSync}}$ & 0.541 & 2.614 & 0.722 & 0.401 \\
-    \enspace w/o $r_{\mathrm{SPKSIM}}$ & 0.481 & 2.231 & 0.731 & 0.463 \\
-    \enspace w/o $r_{\mathrm{EMOSIM}}$ & 0.545 & 2.225 & 0.712 & 0.471 \\
-    \enspace w/o decoupling   & 0.517 & 3.233 & 0.720 & 0.472 \\
+    \textbf{JointDub (full)}  & 54.06 & \textbf{2.29} & \textbf{75.21} & \textbf{45.22} \\
+    \enspace w/o $r_{\mathrm{WER}}$    & \textbf{55.31} & 3.32 & 74.13 & 44.61 \\
+    \enspace w/o $r_{\mathrm{AVSync}}$ & 53.61 & 2.42 & 74.22 & 40.12 \\
+    \enspace w/o $r_{\mathrm{SPKSIM}}$ & 48.28 & 2.33 & 73.13 & 44.73 \\
+    \enspace w/o $r_{\mathrm{EMOSIM}}$ & 53.46 & 2.32 & 73.82 & 44.61 \\
+    \enspace w/o decoupling   & 51.22 & 3.28 & 72.30 & 43.21 \\
     \bottomrule
   \end{tabular*}
-  \caption{Ablations on VoxDub-EN-80h. Indented rows remove
-    one component or reward ($r$) from the first model in each
-    block. Bold marks the best score excluding GT.}
-  \label{tab:voxdub_ablation}
+  \caption{Ablations on CrossDub-Bench for models trained on VoxDub-EN-80h.
+    Each indented row removes one component from the first model in its block.
+    Bold marks the best score excluding GT.}
+  \label{tab:crossdub_ablation}
 \end{table}
 
 \paragraph{Attention Visualization.}
@@ -294,16 +292,18 @@ AlignDiT share a pause (yellow boxes). Whisper transcribes
 \emph{what} twice in these rows and once in the other three.
 
 \paragraph{Ablation Study.}
-Table~\ref{tab:voxdub_ablation} reports ablations on VoxDub-EN-80h.
-Before RL, WER rises from 2.316\% to 2.676\% without CTC and to
-2.470\% without REPA. Removing both raises WER to 2.908\%,
-suggesting that frame-level supervision complements character
-supervision. Among the supervised variants, removing the Gaussian
-bias causes the largest drop in AVSync (0.473 to 0.422).
-RL reduces WER to 2.162\% and raises AVSync to 0.494 and EMOSIM
-to 0.743, while SPKSIM falls slightly from 0.568 to 0.565.
-Across the four single-reward ablations, each metric is worst
-when we omit its corresponding reward. Even with all four rewards,
-WER is higher without decoupled normalization (3.233\%) than
-without the WER reward (3.172\%).
+On CrossDub-Bench, both parts of DGSS improve word accuracy
+(Table~\ref{tab:crossdub_ablation}). Before RL, WER rises from 2.55\%
+to 3.13\% without CTC, 3.26\% without REPA and 3.54\% without both.
+Removing the Gaussian bias reduces AVSync by 3.06 points but raises
+WER by just 0.06.
+
+RL improves all four metrics, especially AVSync (+3.04 points) and
+SPKSIM (+2.17). Removing the AVSync reward lowers AVSync by 5.10 points.
+Removing the speaker reward lowers SPKSIM by 5.78 points.
+EMOSIM falls more without the speaker reward than without the
+emotion reward (2.08 vs.\ 1.39 points).
+Without the WER reward, SPKSIM peaks at 55.31 but WER rises from
+2.29\% to 3.32\%. Even with all four rewards, WER reaches 3.28\%
+without decoupled normalization.
 \par\endgroup
