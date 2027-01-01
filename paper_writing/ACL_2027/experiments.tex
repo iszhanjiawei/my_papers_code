@@ -194,8 +194,7 @@ script and speech from another speaker.
                     & \textbf{4.02\textpm{}0.10} & \textbf{4.08\textpm{}0.10} \\
     \bottomrule
   \end{tabular*}
-  \caption{Mean opinion scores with 95\% confidence intervals. Twenty listeners
-    rated naturalness (MOS-N) and speaker similarity (MOS-S) on five-point scales.}
+  \caption{Subjective evaluation on the CelebV-Dub and VoxDub-EN-80h benchmarks.}
   \label{tab:cross_speaker_mos}
 \end{table}
 
@@ -233,10 +232,11 @@ respectively. JointDub ranks second on WER (2.29\%) behind
 ProDubber (2.13\%), which has the lowest AVSync (10.94\%).
 
 \paragraph{Subjective MOS Evaluation.}
-Following \citet{cong2026ultradub}, we randomly sampled 30 clips per test set.
-JointDub leads all dubbing methods (Table~\ref{tab:cross_speaker_mos}).
-It scores 0.21 points above AlignDiT on MOS-N for both sets.
-Its MOS-S lead is 0.38 on CelebV-Dub and 0.30 on VoxDub-EN-80h.
+Twenty listeners rated naturalness (MOS-N) and speaker similarity (MOS-S)
+from 1 to 5 for 30 random clips per test set.
+Table~\ref{tab:cross_speaker_mos} reports means with 95\% confidence intervals.
+JointDub leads AlignDiT by 0.21 on MOS-N for both sets
+and by 0.30--0.38 on MOS-S.
 
 % Author-supplied ablation summary. The two blocks have different controls.
 \begin{table}[!t]
