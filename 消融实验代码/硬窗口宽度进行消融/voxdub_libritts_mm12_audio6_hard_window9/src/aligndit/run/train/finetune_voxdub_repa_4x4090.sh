@@ -9,7 +9,9 @@ export PATH="$(dirname "$python_bin"):$PATH"
 export PYTHONPATH="$project_root/src${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONUNBUFFERED=1
 runtime="$project_root/runs/runtime"
-export TMPDIR="$runtime/tmp" TMP="$runtime/tmp" TEMP="$runtime/tmp"
+# DataLoader IPC uses AF_UNIX sockets, whose path must fit in 108 bytes.
+export TMPDIR="${ROOT_PREFIX}/zjw524/tmp"
+export TMP="$TMPDIR" TEMP="$TMPDIR"
 export XDG_CACHE_HOME="$runtime/cache" CUDA_CACHE_PATH="$runtime/cache/cuda"
 mkdir -p "$TMPDIR" "$CUDA_CACHE_PATH"
 export PYTHONDONTWRITEBYTECODE=1
