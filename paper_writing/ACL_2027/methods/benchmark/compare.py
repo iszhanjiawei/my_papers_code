@@ -123,9 +123,9 @@ def describe(name, pairs):
 
 def latex(summary):
     lines = [
-        r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}",
+        r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrc@{}}",
         r"\toprule",
-        r"& \multicolumn{2}{c}{Coverage} & \multicolumn{2}{c}{Target} & \multicolumn{2}{c}{Reference} & \multicolumn{1}{r}{Full-image Vendi Score} \\",
+        r"& \multicolumn{2}{c}{Coverage} & \multicolumn{2}{c}{Target} & \multicolumn{2}{c}{Reference} & \multicolumn{1}{c@{}}{Full-image Vendi Score} \\",
         r"\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-8}",
         r"Test set & Clips & Videos & Words & Time (s) & Time (s) & Share (\%) & All clips \\",
         r"\midrule",

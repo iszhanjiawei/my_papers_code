@@ -103,7 +103,8 @@ def render(out,variant):
     w=WIDTH_MM*72/25.4
     gap=7
     cell=(w-3*gap-3)/4
-    high=122
+    # Extra axis height balances the two text columns above the full-width figure.
+    high=143
     h=high*2+10
     fig=plt.figure(figsize=(w/72,h/72),dpi=400,facecolor='white')
     for i,group in enumerate(groups):
