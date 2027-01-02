@@ -1,0 +1,93 @@
+% !TeX root = manuscript.tex
+\twocolumn[{%
+\section{What Does CrossDub-Bench Test?}
+\label{app:benchmark_comparison}
+\begin{minipage}{\textwidth}
+  \centering
+  \captionsetup{type=table}
+  \begingroup
+  \fontsize{9}{11}\selectfont
+  \setlength{\tabcolsep}{1.5pt}
+  \renewcommand{\arraystretch}{1.12}
+  \input{tables/benchmark_comparison}
+  \par\endgroup
+  \caption{\textbf{The three cross-speaker test sets used in our experiments.}
+    We count distinct target videos and report mean word counts and durations.
+    Reference share is the mean of $R/(T+R)$ for target duration $T$ and
+    reference duration $R$. We measure visual diversity both on each full
+    test set and at a common sample size of 200 clips.}
+  \label{tab:benchmark_comparison}
+\end{minipage}
+\par\medskip
+\begin{minipage}{\textwidth}
+  \centering
+  \captionsetup{type=figure}
+  \includegraphics[width=\linewidth]{figures/Benchmark-Coverage.pdf}
+  \caption{\textbf{Target and reference durations.}
+    Each dot represents one pair. Percentages give the fraction of pairs
+    in the shaded region, where the target lasts 5--9~s and the reference
+    lasts at most 2~s.}
+  \label{fig:benchmark_coverage}
+\end{minipage}
+}]
+
+\subsection{Existing Dubbing Protocols}
+GRID uses six-word commands recorded under
+controlled laboratory conditions~\citep{cooke2006grid}.
+Its fixed syntax limits variation in phrasing.
+LRS3-Cross pairs 517 excerpts from TED talks with
+other utterances by the same speaker~\citep{choi2025aligndit}.
+The clips average 2.42~s and 7.87 words
+\citep[Table~S1]{cong2026ultradub}. This setting tests
+whether a model can follow a new script in the
+original voice. Dubbing in another voice requires
+the model to take timing from one speaker and
+vocal identity from another.
+
+\subsection{Short Cross-Speaker References}
+Our two in-domain test sets cover different parts
+of this task (Figure~\ref{fig:benchmark_coverage}).
+In CelebV-Dub, 164 of 213 references last at most
+2~s, but none accompanies a 5--9~s target.
+All 200 VoxDub-EN-80h targets fall in this range,
+but their references last 2.01--2.94~s.
+
+All 1,000 CrossDub-Bench pairs combine 5--9~s
+targets with references of at most 2~s. This gives
+the model 0.56~s less reference speech on average
+than VoxDub-EN-80h. From just 3--7 words, the
+model must sustain the new voice over an average
+of 18.20 words. Each target retains at least
+100~ms of natural low-energy audio at either end,
+so we can check when the dub starts and stops
+relative to the speaker's lip movements.
+
+\newpage
+\subsection{Visual Diversity}
+We measure how much the full frames vary across
+target clips. Following \citet{cong2026ultradub}, we
+average DINOv2-S/14~\citep{oquab2024dinov2}
+features from five frames per clip and normalize
+the mean to unit length. We sample at 10, 30, 50,
+70 and 90\% of each clip and resize each full frame
+to $224\times224$ pixels. For the cosine similarity
+matrix $K$ of $n$ clips, let $\lambda_j$ denote the
+eigenvalues of $K/n$. The full-image Vendi
+Score~\citep{friedman2023vendi} is
+\begin{equation}
+  \mathrm{VS}(K) =
+  \exp\!\left(-\sum_{j:\lambda_j>0}\lambda_j\log\lambda_j\right).
+\end{equation}
+Higher scores indicate less visual redundancy.
+For GRID and LRS3-Cross, \citet[Table~S1]{cong2026ultradub}
+report scores of 4.36 and 8.80, respectively.
+
+We use the same preprocessing for all three sets
+in Table~\ref{tab:benchmark_comparison}. For sets larger than 200 clips,
+we average scores over 100 random subsets of
+200 distinct clips. At 200 clips, CrossDub-Bench
+scores above CelebV-Dub (33.80 vs.\ 15.34) and
+below VoxDub-EN-80h (46.34). CrossDub-Bench
+covers five times as many target videos as
+VoxDub-EN-80h, allowing us to compare short-reference
+dubbing across eight formats (Appendix~\ref{app:formats}).

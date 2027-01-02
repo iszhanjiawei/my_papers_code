@@ -1,10 +1,8 @@
 % !TeX root = manuscript.tex
-\twocolumn[{%
 \section{Dubbing Performance by Program Format on CrossDub-Bench}
 \label{app:formats}
-\begin{minipage}{\textwidth}
+\begin{figure*}[!b]
   \centering
-  \captionsetup{type=figure}
   \includegraphics[width=\linewidth]{figures/CrossDub-Formats.pdf}
   \caption{\textbf{Results by estimated program format.}
     Each panel highlights one of the four metrics and compares JointDub
@@ -13,11 +11,10 @@
     10,000 times with replacement. Whiskers show the resulting 95\%
     percentile intervals.}
   \label{fig:byformat}
-\end{minipage}
-}]
+\end{figure*}
 
 We evaluate all five systems on all four metrics in each of the
-eight formats in Figure~\ref{fig:byformat}. We use JointDub's EMA
+eight formats in Figure~\ref{fig:byformat}. We use \mbox{JointDub}'s EMA
 weights after 500 RL updates with 16 candidates per prompt and
 no CTC tie-breaker. We use VoxDub-EN-80h checkpoints at 100k
 updates for AlignDiT and Speaker2Dubber and at 50k for ProDubber
@@ -30,7 +27,6 @@ Despite the difference in framing between speeches and vlogs
 (Figure~\ref{fig:crossdub}b), the AVSync gains over AlignDiT are
 similar at 4.14 and 4.17 points, respectively.
 
-\newpage
 The lowest WER depends on the format. JointDub leads in news,
 education and speeches. In news and education
 (Figure~\ref{fig:byformat}b,f), its WER is 1.17\% and 1.61\%,
