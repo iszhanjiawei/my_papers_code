@@ -255,17 +255,18 @@ Without the WER reward, SPKSIM peaks at 55.31 but WER rises from
 without decoupled normalization.
 
 \paragraph{Attention Visualization.}
-Figure~\ref{fig:attention} shows a CrossDub-Bench pair selected
-to illustrate a difference in attention timing. We compare
-VoxDub-EN-80h EMA checkpoints for AlignDiT (100k updates) and
-JointDub (500 RL updates with 16 candidates per prompt).
-For each model, we fix one head whose peaks track character
-order on 16 other clips. In AlignDiT, the most frequent peak
-moves from the final \emph{t} of \emph{event} to the first
-separator five frames (50~ms) before the reference ends.
-In JointDub, this shift occurs at the frame boundary. Its path
-then follows both spaces and the first two letters of \emph{one}
-without skipping a token.
+Figure~\ref{fig:attention} compares how \mbox{AlignDiT} and
+\mbox{JointDub} align speech frames (horizontal axis) with text
+tokens (vertical axis). The dashed lines mark the end of the
+reference on each axis. Ideally, the attention path crosses
+both lines at their intersection. In this example,
+\mbox{AlignDiT} shifts attention from the last reference character
+to the first separator
+50~ms before the reference audio ends (Figure~\ref{fig:attention}a).
+\mbox{JointDub} makes this shift at the intersection
+(Figure~\ref{fig:attention}b). Its path then follows both separators
+and the first two characters of the target text without skipping
+a token.
 
 % Keep enough of the discussion beside Figure 4 for the conclusion to fit in one column.
 \widowpenalties 4 10000 10000 10000 0
