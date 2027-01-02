@@ -164,10 +164,11 @@ script and speech from another speaker.
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{figures/Attention.pdf}
-  \caption{\textbf{Frame-to-text attention on the same CelebV-Dub clip.}
-    Dashed lines mark the frame and text boundaries. Color shows the
-    fraction of 32 sampling steps that select the displayed token.
-    The lower panels enlarge the orange boxes ($\pm200$~ms).}
+  \caption{\textbf{Frame-to-text attention on one CrossDub-Bench pair.}
+    Dashed lines mark the ends of the reference frames and text.
+    Color shows the fraction of 32 steps selecting the most frequent
+    token at each frame. Insets ($\pm350$~ms) show both separator
+    spaces (Sep.) before the target text.}
   \label{fig:attention}
 \end{figure}
 
@@ -254,18 +255,17 @@ Without the WER reward, SPKSIM peaks at 55.31 but WER rises from
 without decoupled normalization.
 
 \paragraph{Attention Visualization.}
-To probe cross-modal interference, we examine whether target
-frames still attend to the reference transcript.
-Figure~\ref{fig:attention} shows how \mbox{AlignDiT} and
-\mbox{JointDub} implicitly align speech frames (horizontal axis)
-with text tokens (vertical axis). Ideally, attention shifts to the
-target script where the two dashed lines intersect. In the
-close-up, \mbox{AlignDiT}'s path crosses the frame boundary before
-the text boundary. The first three target frames (30~ms) still
-attend to the final \emph{k} of \emph{back}. \mbox{JointDub}
-switches from \emph{k} to the initial \emph{a} of \emph{and} at
-the intersection, suggesting less interference from the reference
-transcript in this clip.
+Figure~\ref{fig:attention} shows a CrossDub-Bench pair selected
+to illustrate a difference in attention timing. We compare
+VoxDub-EN-80h EMA checkpoints for AlignDiT (100k updates) and
+JointDub (500 RL updates with 16 candidates per prompt).
+For each model, we fix one head whose peaks track character
+order on 16 other clips. In AlignDiT, the most frequent peak
+moves from the final \emph{t} of \emph{event} to the first
+separator five frames (50~ms) before the reference ends.
+In JointDub, this shift occurs at the frame boundary. Its path
+then follows both spaces and the first two letters of \emph{one}
+without skipping a token.
 
 % Keep enough of the discussion beside Figure 4 for the conclusion to fit in one column.
 \widowpenalties 4 10000 10000 10000 0

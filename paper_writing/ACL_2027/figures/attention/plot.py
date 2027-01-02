@@ -50,7 +50,7 @@ def guides(ax, cut):
         draw(pos, lw=.7, ls=(0, (2.7, 2.1)), color="white")
 
 
-def path_figure(data):
+def path_figure(data, *, crossdub=False):
     """Show one paired input at native resolution and a common time scale."""
     import matplotlib.patheffects as effects
     from matplotlib.patches import Rectangle
@@ -80,21 +80,28 @@ def path_figure(data):
 
     # Place panels in points from the top left of one ACL column.
     w, top, full_h, zoom, zoom_h = 92, 12, 89, 130, 43
-    ms, tokens = 200, 6
+    ms, tokens = (350, 5) if crossdub else (200, 6)
+    if crossdub:
+        full_h, zoom, zoom_h = 82, 123, 50
+        assert data["ours_native"] and data["aligndit_native"]
     cut = int(data["ours_reference_chars"])
-    chars = data["ours_weights"].shape[-1] - 2
+    chars = data["ours_weights"].shape[-1] - (0 if crossdub else 2)
     ref_h = full_h * cut / chars
     text(4.5, top+full_h/2, "Text tokens", 6.4, True, rotation=90)
     text(13.8, top+(full_h-ref_h)/2, "Target", 5.35, rotation=90)
-    text(13.8, top+full_h-ref_h/2, "Reference", 5.35, rotation=90)
-    for label, frac in (("Tgt.", .25), ("Ref.", .75)):
-        text(10, zoom + frac * zoom_h, label, 5.9)
+    text(13.8, top+full_h-ref_h/2, "Ref." if crossdub else "Reference", 5.35, rotation=90)
+    if crossdub:
+        for label, frac in (("Tgt.", .14), ("Sep.", .395), ("Ref.", .75)):
+            text(5.5, zoom + frac * zoom_h, label, 5.15, rotation=90)
+    else:
+        for label, frac in (("Tgt.", .25), ("Ref.", .75)):
+            text(10, zoom + frac * zoom_h, label, 5.9)
 
     panels = [("aligndit", "(a)  AlignDiT", 20), ("ours", "(b)  JointDub (Ours)", 123)]
     for model, title, x in panels:
         p, hz = (int(data[model+"_"+key]) for key in ("prefix", "hz"))
         path, share = data[model+"_path"], data[model+"_share"]
-        assert chars == data[model+"_weights"].shape[-1] - 2
+        assert chars == data[model+"_weights"].shape[-1] - (0 if crossdub else 2)
         assert path.shape == share.shape and np.all((share > 0) & (share <= 1))
         assert np.all((0 <= path) & (path < chars))
         cells = np.zeros((chars, len(path)))
@@ -107,11 +114,12 @@ def path_figure(data):
         ax.add_patch(Rectangle((-ms, -tokens), 2*ms, 2*tokens, zorder=3,
                                edgecolor="#ff9358", facecolor="none", linewidth=.8))
         zero = x + w*p/len(path)
-        text((zero+x)/2, 109.3, "Reference\nframes", 5.95, linespacing=1.05)
+        ref_x = max((zero+x)/2, 28) if crossdub else (zero+x)/2
+        text(ref_x, top+full_h+8.3, "Reference\nframes", 5.95, linespacing=1.05)
         text(zero, top+full_h-4.4, "0", 5.9, color="white",
              bbox=dict(facecolor=cmap(0), edgecolor="none", pad=.1))
-        text((zero+x+w)/2, 109.3, "Target\nframes", 5.95, linespacing=1.05)
-        text(x+w/2, 123.2, "Boundary detail", 6.6, True, color="#ee0000")
+        text((zero+x+w)/2, top+full_h+8.3, "Target\nframes", 5.95, linespacing=1.05)
+        text(x+w/2, zoom-6.8, "Boundary detail", 6.6, True, color="#ee0000")
 
         # A slice, not a new alignment. Keep the same bins and color scale.
         radius = int(ms / frame_ms)
@@ -125,14 +133,35 @@ def path_figure(data):
         ax.tick_params(axis="x", labelsize=5.6, colors="black", length=0, pad=1.9)
         ax.get_xticklabels()[0].set_ha("left")
         ax.get_xticklabels()[-1].set_ha("right")
-        # The path is monotonic in this window. Point to the reference
-        # character during the overrun or to the crossing itself.
-        assert np.all(np.diff(local) >= 0)
-        delay = (np.flatnonzero(local >= 0)[0] - radius)*frame_ms
-        assert delay >= 0
-        note = f"{delay:g} ms late" if delay else "At onset"
+        # The intersection is the end of the reference on each native clock.
+        # Keep both separator positions distinct from the first target letter.
+        r = 200 * hz // 1000
+        center = path[p-r:p+r] - cut
+        assert center[0] < 0 <= center[-1] and np.all(np.diff(center) >= 0)
+        delay = (np.flatnonzero(center >= 0)[0] - r)*frame_ms
+        where = (-105, 3.4)
+        if crossdub:
+            assert np.all(np.diff(center) <= 1)
+            assert (delay < 0 if model == "aligndit" else delay == 0)
+            if model == "ours":
+                assert np.all((np.diff(local) >= 0) & (np.diff(local) <= 1))
+            letters = str(data[model+"_ref"])[-tokens:] + "␣␣" + str(data[model+"_target"])[:tokens-2]
+            ax.set_yticks(np.arange(-tokens, tokens)+.5, list(letters.replace(" ", "␣")))
+            ax.tick_params(axis="y", length=0, pad=1.6, labelsize=5.7, colors="black")
+            for tick in ax.get_yticklabels():
+                tick.set_fontfamily("DejaVu Sans Mono")
+                if tick.get_text() == "␣":
+                    tick.set_verticalalignment("bottom")
+                    tick.set_fontsize(5.2)
+            note = f"{-delay:g} ms early" if delay else "At 0 ms"
+            arrow = (delay, 0)
+            where = (172, -3.0) if delay else (-165, 3.0)
+        else:
+            assert delay >= 0
+            note = f"{delay:g} ms late" if delay else "At onset"
+            arrow = (delay/2, -.5 if delay else 0)
         annotation = ax.annotate(
-            note, xy=(delay/2, -.5 if delay else 0), xytext=(-105, 3.4),
+            note, xy=arrow, xytext=where,
             ha="center", va="center", fontsize=6.3, weight="bold", color="white",
             arrowprops=dict(arrowstyle="->", color="white", lw=.7,
                             shrinkA=1.5, shrinkB=1, mutation_scale=6),
@@ -140,7 +169,8 @@ def path_figure(data):
         annotation.arrow_patch.set_path_effects([
             effects.withStroke(linewidth=1.3, foreground=cmap(0)), effects.Normal()])
 
-    text(117.5, 185, "Time from target onset (ms)", 6.1)
+    axis = "Time from frame boundary (ms)" if crossdub else "Time from target onset (ms)"
+    text(117.5, 185, axis, 6.1)
     text(55, 193.3, "Fraction of steps", 5.9)
     fig.colorbar(im, cax=axes(100, 191, 80, 4), orientation="horizontal",
                  ticks=[]).outline.set_visible(False)
@@ -203,16 +233,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--crossdub", action="store_true", help="Draw the matched CrossDub-Bench pair")
     args = parser.parse_args()
-    stats = json.loads((args.source / "summary.json").read_text())
-    assert stats["models"] == ["aligndit", "ours"] and stats["identical_wav"] == [213, 213]
+    if not args.crossdub:
+        stats = json.loads((args.source / "summary.json").read_text())
+        assert stats["models"] == ["aligndit", "ours"] and stats["identical_wav"] == [213, 213]
     with np.load(args.source / "paths.npz") as data:
-        fig = path_figure(data)
+        fig = path_figure(data, crossdub=args.crossdub)
     args.out.mkdir(exist_ok=True, parents=True)
     fig.savefig(args.out / "Attention.pdf", dpi=1200, metadata={"CreationDate": None})
     fig.savefig(args.out / "Attention.svg", dpi=1200, metadata={"Date": None})
     fig.savefig(args.out / "Attention.png", dpi=1200)
     plt.close(fig)
+    if args.crossdub:
+        return
     fig = additional_examples(args.source, stats, PowerNorm(.5, vmin=0, vmax=55))
     fig.savefig(args.out / "Attention-Examples.pdf", dpi=600, metadata={"CreationDate": None})
     fig.savefig(args.out / "Attention-Examples.svg", dpi=600, metadata={"Date": None})

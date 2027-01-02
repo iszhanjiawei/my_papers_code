@@ -1,4 +1,8 @@
-# Frame-to-text attention on CelebV-Dub
+# Frame-to-text attention
+
+The current Figure 3 uses [CrossDub-Bench](CROSSDUB.md). The instructions below reproduce the earlier CelebV-Dub figures.
+
+## Earlier CelebV-Dub figures
 
 The two figures use the same cross-speaker test pairs and checkpoints as the
 CelebV-Dub comparison in the ACL manuscript. The model code and the recorded

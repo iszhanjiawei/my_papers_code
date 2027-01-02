@@ -42,10 +42,12 @@ def select(raw, dest):
             print(model, "block", best // 12 + 1, "head", best % 12 + 1, "score", mean.max())
 
 
-def modal_path(weights, cut):
+def modal_path(weights, cut=None):
     # The two joiners are outside both transcripts. Do not constrain token
     # order or force a switch between transcripts at the frame boundary.
-    w = np.delete(weights, [cut, cut+1], axis=2)
+    # CrossDub keeps the two actual separator tokens. A supplied cut reproduces
+    # the earlier CelebV-Dub readout that excluded them before taking peaks.
+    w = weights if cut is None else np.delete(weights, [cut, cut+1], axis=2)
     steps, frames, chars = w.shape
     assert steps == 32 and np.isfinite(w).all() and w.min() >= 0
     top = w.argmax(axis=-1)

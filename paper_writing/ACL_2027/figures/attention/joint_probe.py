@@ -1,6 +1,6 @@
 """Read JointDub's A->T slice of joint attention without changing sampling.
 
-Use with the 150k CelebV-Dub AVT fixed-window-13 checkout on PYTHONPATH,
+Use with a 12+6 AVT fixed-window-13 checkout on PYTHONPATH,
 in the same single-process, single-clip inference loop as the v4 adapter.
 The temporary proxy affects only that checkout's dit_vt_mm module.
 """
@@ -11,7 +11,7 @@ import torch
 
 
 @contextmanager
-def observe(model, row, steps, emit):
+def observe(model, row, steps, emit, *, block=None):
     from aligndit.model.backbone import dit_vt_mm as mm
     from aligndit.script.eval.infer_setting2_dubbing import model_text
 
@@ -53,7 +53,7 @@ def observe(model, row, steps, emit):
             output = base.scaled_dot_product_attention(q, k, v, **kwargs)
             layer, stream = divmod(self.calls, 3)
             self.calls += 1
-            if stream == 0 and self.step in wanted:
+            if stream == 0 and self.step in wanted and (block is None or layer == block):
                 mask = kwargs.get("attn_mask")
                 if (q.shape != (3, 12, n, 64) or k.shape != (3, 12, 2*n + chars, 64)
                         or mask is None or mask.shape != (3, 1, n, 2*n + chars)

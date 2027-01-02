@@ -1,4 +1,4 @@
-"""Read the CelebV-Dub AlignDiT baseline's fully conditioned AV-to-text attention.
+"""Read AlignDiT's fully conditioned AV-to-text attention.
 
 Run in the original aligndit environment (PyTorch 2, NumPy). The v4 evaluator
 uses one clip per call and packs [AV + text, text only, unconditional].
@@ -15,7 +15,7 @@ import torch.nn.functional as F
 
 
 @contextmanager
-def observe(model, row, steps, emit):
+def observe(model, row, steps, emit, *, block=None):
     """Call emit(step, layer, P[heads, frames, chars], prefix, target), zero-based."""
     steps = set(steps)
     net = model.transformer
@@ -25,7 +25,10 @@ def observe(model, row, steps, emit):
     if row["fps"] != 25 or model.audio_video_ratio != 4:
         raise ValueError("Unexpected AlignDiT frame rate")
     # Match check_inputs.baseline_prompt: mel frames follow the 25 Hz video clock.
-    prefix = 4 * len(np.load(row["reference_video_feature"], mmap_mode="r", allow_pickle=False))
+    if "reference_video_feature" in row:
+        prefix = 4 * len(np.load(row["reference_video_feature"], mmap_mode="r", allow_pickle=False))
+    else:  # CrossDub-Bench has audio-only references, counted on the 25 Hz clock.
+        prefix = 4 * row["reference_frames_25hz"]
     target = 4 * row["num_frames"]
     ref = row["reference_text"]
     chars = len(ref + ("  " if ref[-1].isascii() else " ") + row["target_text"])
@@ -58,7 +61,7 @@ def observe(model, row, steps, emit):
         out = sdpa(query, key, value, *args, **kwargs)
         if active:
             active = False
-            if step in steps:
+            if step in steps and (block is None or layer == block):
                 # torch.nn.functional.multi_head_attention_forward passes
                 # attn_mask, dropout_p and is_causal positionally in this build.
                 mask = args[0] if args else kwargs.get("attn_mask")
