@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Source from a new shell. All per-run files stay on the persistent volume.
+project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$project" || return 1
+source "$project/env.sh"
+export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1
+envroot="${ROOT_PREFIX}/zjw524/ENTER/envs/aligndit"
+lib="$envroot/lib/python3.10/site-packages/nvidia"
+export PATH="$envroot/bin:$PATH" LD_LIBRARY_PATH="$lib/cublas/lib:$lib/cudnn/lib:${LD_LIBRARY_PATH:-}"
+workspace="${project%/my_papers_code/*}"
+export PYTHONPATH="$project/src:$workspace"
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
+export HF_HUB_OFFLINE=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1 TRANSFORMERS_OFFLINE=1
+export HF_HOME="${ROOT_PREFIX}/zjw524/cache/huggingface" TORCH_HOME="${ROOT_PREFIX}/zjw524/cache/torch"
+runtime="$project/runs/grpo_awm/cache_dual_v4/runtime"
+export TMPDIR="$runtime/tmp" TMP="$runtime/tmp" TEMP="$runtime/tmp"
+export XDG_CACHE_HOME="$runtime/cache" XDG_CONFIG_HOME="$runtime/config" NUMBA_CACHE_DIR="$runtime/numba"
+export CUDA_CACHE_PATH="$runtime/cuda" TORCHINDUCTOR_CACHE_DIR="$runtime/inductor"
+export TRITON_CACHE_DIR="$runtime/triton" MPLCONFIGDIR="$runtime/mpl" TORCH_EXTENSIONS_DIR="$runtime/ext"
+export TZ=Asia/Shanghai
+mkdir -p "$TMPDIR" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" logs
