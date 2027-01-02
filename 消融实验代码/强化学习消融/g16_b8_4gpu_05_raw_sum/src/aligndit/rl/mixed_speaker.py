@@ -10,6 +10,11 @@ from .speakervid_condition import validate
 
 ROOT = Path(os.environ.get("ROOT_PREFIX", "") + "/zjw524/datasets/speakervid_grpo_v1/manifests")
 ORDER = ["short", "short", "standard", "standard"]
+# Exact byte prefixes of the frozen G16 control schedule, eight rows per step.
+SCHEDULE_HASHES = {
+    500: "52108f21e70bd7a3dbdb4dfeb546ae42c0143e2e3c11000a2029b90dae9bc523",
+    1000: "4a2400daa73425eb6e71ba9b0856bb51d18dc02c1fe3680ef4d362dd8efbd7c4",
+}
 
 
 def mixed_batches(native_stream, extra):
@@ -43,7 +48,9 @@ def mixed_batches(native_stream, extra):
 
 def prepare_mixed(args, native_stream, config):
     if (
-        (args.steps, args.seed, args.batch_conditions, args.group, args.nfe) != (1000, 666, 8, 16, 32)
+        args.steps not in SCHEDULE_HASHES
+        or (args.seed, args.batch_conditions, args.group, args.nfe) != (666, 8, 16, 32)
+        or (args.steps == 500 and (args.eval_every or args.keep_eval_weights))
         or args.same_conditions
         or args.ctc_weight
         or tuple(args.weights) != reward_ablation.WEIGHTS
@@ -55,13 +62,14 @@ def prepare_mixed(args, native_stream, config):
     digest = hashlib.sha256(payload).hexdigest()
     summary = json.loads((ROOT / "pairs.verified.json").read_bytes())
     extra = list(map(json.loads, payload.splitlines()))
-    if len(extra) != args.steps * 4 or digest != summary["pairs_sha256"]:
+    if len(extra) != 4000 or digest != summary["pairs_sha256"]:
         raise ValueError("SpeakerVid schedule missing, incomplete or changed")
+    extra = extra[:args.steps * 4]
     flat = [p for batch in mixed_batches(native_stream, extra) for p in batch]
     schedule = b"".join((json.dumps(p, sort_keys=True) + "\n").encode() for p in flat)
-    expected = "4a2400daa73425eb6e71ba9b0856bb51d18dc02c1fe3680ef4d362dd8efbd7c4"
+    expected = SCHEDULE_HASHES[args.steps]
     if hashlib.sha256(schedule).hexdigest() != expected:
-        raise ValueError("The schedule must match the G4 control")
+        raise ValueError("The schedule must match the G16 control prefix")
     dest = args.output / "mixed_train.jsonl"
     if dest.exists():
         if dest.read_bytes() != schedule:

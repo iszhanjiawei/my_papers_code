@@ -89,6 +89,20 @@ class CheckpointTests(unittest.TestCase):
     def save(self, step, total_steps=1000):
         save_checkpoint(self.output, self.model, self.ema, self.optimizer, step, total_steps)
 
+    def test_500_step_single_final_and_recovery(self):
+        final = self.folder / "model_150500.pt"
+        for step in (1, 25, 250, 475, 500):
+            save_checkpoint(self.output, self.model, self.ema, self.optimizer, step, 500,
+                            recovery=True, final_only=True)
+            self.assertEqual(list(self.folder.glob("*.pt")), [final if step == 500 else self.last])
+        self.assertEqual(restore(self.output, self.model, self.ema, self.optimizer, 500,
+                                 mixed=True, final_only=True), 500)
+        # Simulate interruption just before the last atomic rename.
+        final.replace(self.last)
+        self.assertEqual(restore(self.output, self.model, self.ema, self.optimizer, 500,
+                                 mixed=True, final_only=True), 500)
+        self.assertEqual(list(self.folder.glob("*.pt")), [final])
+
     def test_rolling_and_final(self):
         for step in range(1, 1001):
             self.save(step)
