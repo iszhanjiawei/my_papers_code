@@ -1,5 +1,27 @@
 % !TeX root = manuscript.tex
-% Author-provided abstract, with the two removed experiments omitted.
 \begin{abstract}
-Automatic video dubbing requires intelligible speech that preserves a reference voice while remaining synchronized with visible articulation. Although implicit alignment avoids the external forced aligners required by duration-based approaches, early audiovisual fusion and unidirectional text conditioning can hinder reciprocal multimodal interaction and fine-grained temporal correspondence. To address these issues, we propose JointDub, a locality-aware multimodal diffusion transformer for synchronized video dubbing. Specifically, modality-specific streams separately process speech latents, visual features, and textual representations, and exchange information through joint attention before audio-only refinement. This design enables coupled representation learning while retaining modality-specific processing. Furthermore, we introduce Gaussian-windowed audiovisual attention, which applies a soft temporal prior to bidirectional audio-video interactions while preserving global access to textual context. By favoring temporally neighboring cross-modal associations, this mechanism promotes lip synchronization without imposing externally specified phoneme boundaries. The model is trained using conditional flow matching and connectionist temporal classification, without externally supplied phoneme durations. Experiments on two public datasets demonstrate state-of-the-art overall performance among publicly available dubbing models, considering speech intelligibility, speaker similarity, and audiovisual synchronization.
+A dubbed line can match the script and the reference voice yet fall
+out of sync with the actor's lips after a misplaced pause.
+We propose \mbox{JointDub}, a three-stream diffusion transformer that aligns
+speech, lip motion, and text without an external forced aligner.
+Speech and lip motion share a timeline, but the script lacks timestamps.
+In joint attention, a Gaussian window therefore favors nearby
+audio--video frame pairs in both directions while preserving access
+to the full script.
+We combine latent flow matching with dual-granularity speech
+supervision, which constrains character order and aligns speech
+representations with frame-level WavLM features from the original
+recording.
+During online reinforcement learning, we weight the flow matching
+loss by the relative scores of 16 dubs per input.
+Each score combines separately normalized, equally weighted rewards
+for script fidelity, lip synchrony, speaker similarity, and emotional
+consistency.
+We also introduce CrossDub-Bench, which pairs each of 1,000 English
+clips with \mbox{2--3~s} of speech from a different speaker.
+Across three benchmarks, \mbox{JointDub} outperforms five baselines in
+speaker similarity and audiovisual synchronization, with the lowest
+or second-lowest word error rate.
+On AVSync, \mbox{JointDub} leads the strongest baseline, \mbox{AlignDiT},
+by \mbox{4.85--7.39} \mbox{percentage points}.
 \end{abstract}

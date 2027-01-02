@@ -43,7 +43,7 @@ both DGSS terms,
 +\lambda_r\mathcal L_{\mathrm{REPA}}.
 \label{eq:mmdit_training_objective}
 \end{equation}
-For CelebV-Dub, we fix the REPA weight at $\lambda_r=0.1$ from the first
+For both training sets, we fix the REPA weight at $\lambda_r=0.1$ from the first
 update. We set the CTC weight $\lambda_c$ to zero for the first 10,000
 updates, increase it linearly to 0.03 by update 30,000, and hold it fixed
 thereafter.
@@ -51,22 +51,30 @@ thereafter.
 \subsection{Online Post-Training}
 \label{subsec:awm_details}
 
-We initialize the online model and the frozen reference model from
-the same supervised checkpoint. At this stage, we switch from
+We initialize both the online and frozen reference models from the
+exponential moving average of the VoxDub-EN-80h model at 150,000
+supervised updates. At this stage, we switch from
 Equation~\eqref{eq:mmdit_training_objective} to
 Equation~\eqref{eq:awm}. The CTC and REPA losses are inactive.
 
+\paragraph{Cross-speaker sampling.}
+Each minibatch contains four target--reference pairs from VoxDub-EN-80h
+and four from SpeakerVid-5M~\citep{zhang2025speakervid}. For each source,
+two references last 1.60--2.00~s and two last 2.01--3.00~s.
+We sample 16 dubs per pair, giving 128 candidates per update.
+The 8,000 training pairs share no source video with the targets or
+references in CrossDub-Bench.
+
 \paragraph{Reward computation.}
-Each minibatch contains eight inputs and four dubs per input.
 We compare each dub's recognized words with the script and its speaker
 embedding with that of the reference recording. For AVSync, we pair
 the dub and the original speech with the same target mouth video
-and compare the resulting audiovisual features. The auxiliary emotion
+and compare the resulting audiovisual features. The emotion
 reward is the cosine similarity between the emotion2vec+ Large
 class score vectors for the dub and the original speech~\citep{ma2024emotion2vec}.
-We compute $s_m$ in Equation~\eqref{eq:advantages} over all 32 candidates
-and $s_R$ within each group of four, using population standard deviations.
-We omit reward $m$ if $s_m\leq 10^{-6}$ and set all four advantages to
+We compute $s_m$ in Equation~\eqref{eq:advantages} over all 128 candidates
+and $s_R$ within each group of 16, using population standard deviations.
+We omit reward $m$ if $s_m\leq 10^{-6}$ and set all 16 advantages to
 zero if $s_R\leq 10^{-6}$.
 
 \paragraph{Velocity matching.}
@@ -85,7 +93,7 @@ Both models receive the same noisy latent, time, and conditioning input.
 With endpoints and advantages held fixed, the minibatch loss is
 \begin{equation}
 \widehat{\mathcal L}_{\mathrm{AWM}} =
-\frac{1}{64}\sum_{i=1}^{32}\sum_{k=1}^{2}
+\frac{1}{256}\sum_{i=1}^{128}\sum_{k=1}^{2}
 \big(A_i\ell_{ik}^{\mathrm{FM}}+0.1\ell_{ik}^{\mathrm{drift}}\big).
 \label{eq:awm_batch}
 \end{equation}
