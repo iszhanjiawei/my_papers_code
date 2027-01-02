@@ -1,3 +1,16 @@
 % !TeX root = manuscript.tex
 \section{Conclusion}
 \label{sec:conclusion}
+
+We presented \emph{JointDub}, which combines implicit alignment with
+multi-reward reinforcement learning for cross-speaker video dubbing.
+Its three-stream MM-DiT aligns speech, lip motion, and text without
+an external forced aligner.
+We also introduced \emph{CrossDub-Bench} to evaluate dubbing with short
+reference utterances.
+Across all benchmarks, JointDub achieved the highest scores for speaker
+similarity, emotion similarity, and audiovisual synchrony while
+maintaining competitive word error rates.
+Ablations on CrossDub-Bench showed that Gaussian-windowed attention
+improved lip synchrony, dual-granularity speech supervision reduced
+word errors, and decoupled reward normalization improved all four metrics.

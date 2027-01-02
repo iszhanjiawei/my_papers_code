@@ -132,25 +132,6 @@ features~\citep{shi2022avhubert} over frames, then clips.
   \label{tab:crossdub_objective}
 \end{table}
 
-\paragraph{Implementation Details.}
-We encode 16-kHz speech with Semantic-VAE and interpolate 25-Hz lip
-features to match the 40-Hz speech latents. Concatenating each
-64-dimensional noisy latent with its acoustic context yields 128
-audio channels. Separate linear layers project this input, the
-1,024-dimensional AV-HuBERT lip features, and the 512-dimensional
-character embeddings to a common width of 768. The 12 MM-DiT blocks
-and six audio-only blocks each use 12 attention heads.
-During fine-tuning, we mask a contiguous span covering
-\mbox{70--100\%} of each utterance. On each dataset, we run 150,000
-supervised updates with AdamW~\citep{loshchilov2019adamw} at a peak
-learning rate of $5\times10^{-5}$. We report this checkpoint on
-CelebV-Dub and the checkpoint after 1,000 further AWM updates at
-$10^{-6}$ on VoxDub-EN-80h. For these updates, we use wav2vec~2.0
-CTC scores~\citep{baevski2020wav2vec} to adjust each advantage by at
-most 0.15 when all four dubs tie on WER. We sample with
-exponentially averaged weights and 32 Euler steps (sway coefficient $-1$). We set the guidance scale
-to 5 for text and reference speech jointly and to 2 for video.
-
 \paragraph{Performance Evaluations.}
 We compare JointDub with HPMDubbing \citep{cong2023hpmdubbing},
 StyleDubber \citep{cong2024styledubber},
@@ -158,6 +139,7 @@ Speaker2Dubber \citep{zhang2024speaker2dubber},
 ProDubber \citep{zhang2025produbber}, and
 AlignDiT \citep{choi2025aligndit}. All use the same silent video,
 script and speech from another speaker.
+See Appendix~\ref{sec:implementation} for implementation details.
 
 \begin{figure}[!t]
   \centering

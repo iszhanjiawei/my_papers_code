@@ -92,6 +92,26 @@ With endpoints and advantages held fixed, the minibatch loss is
 
 \input{methods/progressive_training}
 
+\subsection{Implementation Details}
+\label{sec:implementation}
+We encode 16-kHz speech with Semantic-VAE and interpolate 25-Hz lip
+features to match the 40-Hz speech latents. Concatenating each
+64-dimensional noisy latent with its acoustic context yields 128
+audio channels. Separate linear layers project this input, the
+1,024-dimensional AV-HuBERT lip features, and the 512-dimensional
+character embeddings to a common width of 768. The 12 MM-DiT blocks
+and six audio-only blocks each use 12 attention heads.
+During fine-tuning, we mask a contiguous span covering
+\mbox{70--100\%} of each utterance. On each dataset, we run 150,000
+supervised updates with AdamW~\citep{loshchilov2019adamw} at a peak
+learning rate of $5\times10^{-5}$. We report this checkpoint on
+CelebV-Dub and the checkpoint after 1,000 further AWM updates at
+$10^{-6}$ on VoxDub-EN-80h. For these updates, we use wav2vec~2.0
+CTC scores~\citep{baevski2020wav2vec} to adjust each advantage by at
+most 0.15 when all four dubs tie on WER. We sample with
+exponentially averaged weights and 32 Euler steps (sway coefficient $-1$). We set the guidance scale
+to 5 for text and reference speech jointly and to 2 for video.
+
 \section{CrossDub-Bench Construction}
 \label{sec:crossdub_construction}
 
@@ -155,6 +175,17 @@ the mean reference share is 26.3\%.
   \label{tab:crossdub_diversity}
 \end{table}
 
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/Attention-Examples.pdf}
+  \caption{\textbf{Variation across CelebV-Dub clips.}
+    We rank 213 clips by the difference (JointDub minus AlignDiT) in
+    the share of text attention assigned to the reference during the first
+    200~ms of the target. Columns show the clips nearest the 10th, 50th,
+    and 90th percentiles. Colors show pooled weights on a square-root scale.}
+  \label{fig:attention_examples}
+\end{figure*}
+
 \paragraph{Visual diversity.}
 We compute the Vendi Score~\citep{friedman2023vendi} using
 DINOv2-S/14~\citep{oquab2024dinov2} features.
@@ -172,17 +203,6 @@ as many source videos as the VoxDub-EN-80h test set at a similar score.
 
 \section{Frame-to-Text Attention Analysis}
 \label{sec:attention}
-
-\begin{figure*}[t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/Attention-Examples.pdf}
-  \caption{\textbf{Variation across CelebV-Dub clips.}
-    We rank 213 clips by the difference (JointDub minus AlignDiT) in
-    the share of text attention assigned to the reference during the first
-    200~ms of the target. Columns show the clips nearest the 10th, 50th,
-    and 90th percentiles. Colors show pooled weights on a square-root scale.}
-  \label{fig:attention_examples}
-\end{figure*}
 
 \paragraph{Head selection.}
 We replay the 213 pairs in Table~\ref{tab:celebvdub_objective}
