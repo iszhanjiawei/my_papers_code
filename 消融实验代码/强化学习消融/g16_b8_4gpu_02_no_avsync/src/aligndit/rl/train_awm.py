@@ -140,8 +140,12 @@ def update_ema(ema, model, decay):
         avg.copy_(current)
 
 
-def publish_final(last, final):
+def publish_final(last, final, *, final_only=False):
     """Publish the immutable final snapshot without serializing the optimizer twice."""
+    if final_only:
+        # One atomic rename leaves no additional checkpoint name at completion.
+        os.replace(last, final)
+        return
     tmp = final.with_suffix(".pt.tmp")
     tmp.unlink(missing_ok=True)
     try:
@@ -154,7 +158,7 @@ def publish_final(last, final):
         tmp.unlink(missing_ok=True)
 
 
-def save_checkpoint(output, model, ema, optimizer, step, total_steps, *, recovery=False):
+def save_checkpoint(output, model, ema, optimizer, step, total_steps, *, recovery=False, final_only=False):
     if step % SAVE_EVERY and step != total_steps and not recovery:
         return
     folder = output / "checkpoints"
@@ -180,11 +184,11 @@ def save_checkpoint(output, model, ema, optimizer, step, total_steps, *, recover
         tmp.unlink(missing_ok=True)
     print(f"checkpoint step={step} {path}", flush=True)
     if step == total_steps and path == last:
-        publish_final(last, final)
+        publish_final(last, final, final_only=final_only)
         print(f"final checkpoint {final}", flush=True)
 
 
-def restore(output, model, ema, optimizer, total_steps, *, mixed=False):
+def restore(output, model, ema, optimizer, total_steps, *, mixed=False, final_only=False):
     folder = output / "checkpoints"
     last = folder / "model_last.pt"
     final = folder / f"model_{BASE_UPDATE + total_steps}.pt"
@@ -205,7 +209,7 @@ def restore(output, model, ema, optimizer, total_steps, *, mixed=False):
     )
     optimizer.load_state_dict(ckpt["optimizer_state_dict"])
     if step == total_steps and path == last:
-        publish_final(last, final)  # Interrupted after replacing last, before publishing the final name.
+        publish_final(last, final, final_only=final_only)  # Interrupted after replacing last, before publishing the final name.
     print(f"Restored step={step} from {path}", flush=True)
     return step
 

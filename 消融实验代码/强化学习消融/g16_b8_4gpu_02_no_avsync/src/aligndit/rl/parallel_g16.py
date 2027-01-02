@@ -154,7 +154,8 @@ def train_parallel(args,source,workers,pairs,dev,rank):
     opt=torch.optim.AdamW(params,lr=args.lr,weight_decay=0.)
     # Serialize restore to avoid two writers if an interrupted final snapshot needs publication.
     if rank==1:dist.barrier()
-    start=restore(args.output,source.model,ema,opt,args.steps,mixed=True)
+    final_only = args.eval_every == 0
+    start=restore(args.output,source.model,ema,opt,args.steps,mixed=True,final_only=final_only)
     if rank==0:dist.barrier()
     starts=gather((start,policy_probe(params)))
     if starts[0]!=starts[1] or len(pairs)!=args.steps*args.batch_conditions:
@@ -180,7 +181,7 @@ def train_parallel(args,source,workers,pairs,dev,rank):
                     finally:
                         ema.cpu()
             dist.barrier()
-        if start and start%args.eval_every==0:
+        if args.eval_every and start and start%args.eval_every==0:
             validate(start)
         for step in range(start+1,args.steps+1):
             tic=time.monotonic()
@@ -219,9 +220,10 @@ def train_parallel(args,source,workers,pairs,dev,rank):
                 writer.flush()
                 print(f"step={step}/{args.steps} active={stats['active_groups']}/{len(groups)} samples={advantages.numel()} synced=2 grad={norm:.6g} "
                       f"loss={means['total']:.6g} rollout={gen:.1f}s total={stats['step_seconds']:.1f}s peaks={peaks}",flush=True)
-                save_checkpoint(args.output,source.model,ema,opt,step,args.steps,recovery=(step==1 or step%25==0))
+                save_checkpoint(args.output,source.model,ema,opt,step,args.steps,
+                                recovery=(step==1 or step%25==0),final_only=final_only)
             del local,groups
             if step==1 or step%25==0:dist.barrier()
-            if step%args.eval_every==0 or step==args.steps:
+            if args.eval_every and (step%args.eval_every==0 or step==args.steps):
                 validate(step)
     if rank==0:print(f"Completed VoxDub AWM at update {BASE_UPDATE+args.steps}",flush=True)

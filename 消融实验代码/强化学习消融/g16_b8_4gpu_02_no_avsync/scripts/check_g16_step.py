@@ -9,6 +9,7 @@ import numpy as np
 project=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(project / "src"))
 from aligndit.rl import reward_ablation
+from aligndit.rl.mixed_speaker import SCHEDULE_HASHES
 
 run = project / "runs/grpo_awm" / ("voxdub_150k_" + reward_ablation.ARM)
 def read(p):
@@ -26,7 +27,8 @@ def check(step,ckpt=False):
     assert cfg["ctc_weight"] == 0
     assert cfg["global_candidates"] == 128 and cfg["policy_ranks"] == 2
     data=(run/'mixed_train.jsonl').read_bytes()
-    assert hashlib.sha256(data).hexdigest()==cfg['pair_manifest_sha256']=='4a2400daa73425eb6e71ba9b0856bb51d18dc02c1fe3680ef4d362dd8efbd7c4'
+    assert hashlib.sha256(data).hexdigest()==cfg['pair_manifest_sha256']==SCHEDULE_HASHES[cfg['steps']]
+    assert 1 <= step <= cfg["steps"] and len(data.splitlines()) == 8 * cfg["steps"]
     rows=list(map(json.loads,data.splitlines()[(step-1)*8:step*8]))
     log=read(run/f'train/step_{step:06}.json')
     groups=log['groups']
@@ -65,15 +67,22 @@ def check(step,ckpt=False):
     print(f"step {step}: 8 x 16 verified. Distinct seeds={len(seeds)}, silent={sum(c['silent'] for g in groups for c in g['candidates'])}, max advantage difference={diff:.2g}, active={stats['active_groups']}, grad={stats['gradient_norm']:.6f}, seconds={stats['step_seconds']:.2f}")
     if ckpt:
         import torch
-        obj=torch.load(run/'checkpoints/model_last.pt',map_location='cpu',mmap=True,weights_only=True)
+        folder=run/'checkpoints'
+        final=folder/f"model_{150000+cfg['steps']}.pt"
+        if cfg["steps"] == 500 and step == 500:
+            assert list(folder.glob("*.pt")) == [final]
+        obj=torch.load(final if final.exists() else folder/'model_last.pt',map_location='cpu',mmap=True,weights_only=True)
         k=int(obj['ema_model_state_dict']['step'])
-        assert obj['update']==150000+k and k>=step and obj['ema_model_state_dict']['initted']
+        assert obj['update']==150000+k and step <= k <= cfg["steps"] and obj['ema_model_state_dict']['initted']
         opt=obj['optimizer_state_dict']['state']
         assert len(opt)>0 and {int(v['step']) for v in opt.values()}=={k}
-        print(f"Recovery checkpoint update={obj['update']}, EMA steps={k}, optimizer state tensors={len(opt)}")
+        print(f"Verified checkpoint update={obj['update']}, EMA steps={k}, optimizer state tensors={len(opt)}")
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('step',type=int)
     p.add_argument('--checkpoint',action='store_true')
+    p.add_argument('--steps', type=int, choices=tuple(SCHEDULE_HASHES), default=1000)
     opts=p.parse_args()
+    if opts.steps == 500:
+        run=run.with_name(run.name+"_500")
     check(opts.step,opts.checkpoint)
