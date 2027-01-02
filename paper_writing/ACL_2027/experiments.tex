@@ -178,11 +178,13 @@ on SPKSIM, 0.08 on EMOSIM and 4.85 on AVSync.
 ProDubber has the lowest WER (2.19\%), followed by JointDub (2.34\%).
 
 \paragraph{Results on CrossDub-Bench.}
-With six MM-DiT and twelve audio-only blocks, JointDub ranks first
-on SPKSIM, EMOSIM and AVSync (Table~\ref{tab:crossdub_objective}).
-It leads AlignDiT by 11.25, 1.32 and 7.33 percentage points,
-respectively. JointDub ranks second on WER (2.29\%) behind
-ProDubber (2.13\%), which has the lowest AVSync (10.94\%).
+Table~\ref{tab:crossdub_objective} shows that with just 2--3~s of
+reference speech, \mbox{JointDub} achieves the highest speaker similarity,
+emotion similarity and audiovisual synchrony among the dubbing methods.
+Compared with \mbox{AlignDiT}, it improves SPKSIM from 42.81\% to 54.06\%
+and AVSync from 37.89\% to 45.22\%.
+\mbox{ProDubber} narrowly leads on WER (2.13\% vs.\ 2.29\% for \mbox{JointDub})
+but ranks last on AVSync (10.94\%).
 
 % The supervised and RL ablations use different controls.
 \begin{table}[t]
