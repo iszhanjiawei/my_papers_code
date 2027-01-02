@@ -53,9 +53,8 @@ if cfg.datasets.name != "VoxDub80h" or cfg.ckpts.logger != "tensorboard":
     raise ValueError("This entry requires the VoxDub80h dataset and TensorBoard loss logging")
 validate_voxdub_config_ready(cfg)
 validate_fixed_band_training_config(cfg)
-print(f"AVT temporal bias enabled={cfg.model.arch.temporal_band_enabled}, "
-      f"sigma={cfg.model.arch.get('temporal_band_fixed_sigma_seconds')} s, "
-      f"last_per_updates={cfg.ckpts.last_per_updates}")
+print(f"AVT {cfg.model.arch.temporal_band_mode} window={cfg.model.arch.temporal_band_window_frames} frames, "
+      f"numbered saves every {cfg.ckpts.save_per_updates}, last_per_updates={cfg.ckpts.last_per_updates}")
 validate_repa_training_config(cfg)
 dataset = dataset_from_config(cfg)
 validate_libritts_checkpoint_artifact(cfg.ckpts.pretrained_path, cfg)

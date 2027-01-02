@@ -18,6 +18,9 @@ FIXED_BAND_KEYS = (
     "temporal_band_video_fps", "temporal_band_fixed_offset_seconds",
     "temporal_band_fixed_sigma_seconds", "temporal_band_bidirectional",
 )
+HARD_BAND_KEYS = tuple(key for key in FIXED_BAND_KEYS if key != "temporal_band_fixed_sigma_seconds") + (
+    "temporal_band_window_frames",
+)
 EXPERIMENT_MARKER = "avt_joint_fixed_band_window13_av_va"
 
 
@@ -30,6 +33,8 @@ def _validate_arch(arch) -> bool:
         if bidirectional:
             raise ValueError("temporal_band_bidirectional requires an enabled fixed temporal band")
         return False
+    if arch.get("temporal_band_mode") == "hard":
+        return validate_voxdub_window_arch(arch)
     if arch.get("temporal_band_mode") != "fixed" or not bidirectional:
         raise ValueError("This experiment requires enabled fixed AV+VA temporal bias")
     if arch.get("text_joint_attention") is not True:
@@ -44,30 +49,26 @@ def _validate_arch(arch) -> bool:
     return True
 
 
-VOXDUB_WINDOW_FRAMES = 17
-VOXDUB_MARKER = "VoxDub_mm12_audio6_avt_joint_fixed_band_window17_av_va"
+VOXDUB_WINDOW_FRAMES = 5
+VOXDUB_MARKER = f"VoxDub_mm12_audio6_avt_joint_hard_window{VOXDUB_WINDOW_FRAMES}_av_va"
 
 
 def validate_voxdub_window_arch(arch):
-    """Check the nominal +/- 1 sigma width on the interpolated 40 Hz grid."""
-    enabled = _validate_arch(arch)
-    if enabled != (VOXDUB_WINDOW_FRAMES is not None):
-        raise ValueError(f"Unexpected temporal band setting for {VOXDUB_MARKER}")
-    for key, expected in (
-        ("depth", 18), ("n_mm_layers", 12), ("n_text_layers", 12),
-        ("audio_video_ratio", 1), ("text_joint_attention", True), ("attn_mask_enabled", True),
-    ):
-        if arch.get(key) != expected:
-            raise ValueError(f"{VOXDUB_MARKER} requires {key}={expected}")
-    if enabled:
-        sigma = (VOXDUB_WINDOW_FRAMES - 1) / (2 * 40)
-        for key, expected in (
-            ("temporal_band_audio_fps", 40.0), ("temporal_band_video_fps", 40.0),
-            ("temporal_band_fixed_offset_seconds", 0.0), ("temporal_band_fixed_sigma_seconds", sigma),
-        ):
-            if arch.get(key) != expected:
-                raise ValueError(f"{VOXDUB_MARKER} requires {key}={expected}")
-    return enabled
+    """Pin this ablation to one bidirectional hard window on the shared 40 Hz grid."""
+    expected = {
+        "depth": 18, "n_mm_layers": 12, "n_text_layers": 12,
+        "audio_video_ratio": 1, "text_joint_attention": True, "attn_mask_enabled": True,
+        "temporal_band_enabled": True, "temporal_band_bidirectional": True,
+        "temporal_band_mode": "hard", "temporal_band_window_frames": VOXDUB_WINDOW_FRAMES,
+        "temporal_band_audio_fps": 40.0, "temporal_band_video_fps": 40.0,
+        "temporal_band_fixed_offset_seconds": 0.0,
+    }
+    for key, value in expected.items():
+        if type(arch.get(key)) is not type(value) or arch[key] != value:
+            raise ValueError(f"{VOXDUB_MARKER} requires {key}={value}")
+    if "temporal_band_fixed_sigma_seconds" in arch:
+        raise ValueError("Remove Gaussian sigma from the hard-window configuration")
+    return True
 
 
 def _validate_voxdub_window_config(config):
@@ -115,7 +116,21 @@ def make_fixed_band_contract(arch, band) -> dict:
     """Describe geometry without modifying the inherited initialization policy."""
     if not _validate_arch(arch):
         raise ValueError("Cannot make a fixed-band contract for disabled temporal bias")
-    from aligndit.model.fixed_temporal_band import FixedTemporalBand
+    from aligndit.model.fixed_temporal_band import FixedTemporalBand, HardTemporalBand
+
+    if arch.temporal_band_mode == "hard":
+        if not isinstance(band, HardTemporalBand) or band.window_frames != arch.temporal_band_window_frames:
+            raise RuntimeError("Hard-window module and configured width differ")
+        if list(band.parameters()) or band.state_dict():
+            raise RuntimeError("The hard AV/VA mask must be parameter-free")
+        return {
+            "mode": "hard",
+            "formula": "B_av[i,j] = 0 if abs(i-j) <= floor(width/2) else -inf, B_va = B_av.T",
+            "scope": "AV and VA only, first 12 joint AVT blocks",
+            "text_joint_attention": True,
+            "parameters": {key: arch[key] for key in HARD_BAND_KEYS},
+            "parameter_count": 0,
+        }
 
     if not isinstance(band, FixedTemporalBand) or list(band.parameters()) or band.state_dict():
         raise RuntimeError("Fixed temporal band must have zero parameters and serialized state")
@@ -154,17 +169,16 @@ def validate_fixed_band_contract(config, checkpoint_path: Path) -> None:
         if VOXDUB_MARKER not in model.get("name", "") or model.get("audio_representation", {}).get("frame_rate") != 40:
             raise RuntimeError(f"Expected the {VOXDUB_MARKER} training contract beside the checkpoint")
         validate_voxdub_window_arch(model.get("arch", {}))
-        if not requested_fixed and recorded != {"mode": "disabled"}:
-            raise RuntimeError("VoxDub no-window checkpoints require an explicit disabled temporal band")
-    recorded_fixed = recorded.get("mode") == "fixed"
-    if not (requested_fixed or recorded_fixed):
+    recorded_mode = recorded.get("mode")
+    if not requested_fixed and recorded_mode not in ("fixed", "hard"):
         return
-    if not requested_fixed or not recorded_fixed:
-        raise RuntimeError("Fixed-band inference requires the matching fixed-band training contract beside the checkpoint")
+    if not requested_fixed or recorded_mode != arch.get("temporal_band_mode"):
+        raise RuntimeError("Inference requires the matching temporal band training contract beside the checkpoint")
+    keys = HARD_BAND_KEYS if recorded_mode == "hard" else FIXED_BAND_KEYS
     recorded_parameters = recorded.get("parameters", {})
     if not isinstance(recorded_parameters, Mapping):
         raise TypeError("Training temporal_band parameters must be a JSON object")
-    for key in FIXED_BAND_KEYS:
+    for key in keys:
         requested, stored = arch.get(key), recorded_parameters.get(key)
         if key not in recorded_parameters or type(stored) is not type(requested) or stored != requested:
             raise RuntimeError(f"Fixed-band inference/training configuration mismatch: {key}")
@@ -175,6 +189,6 @@ def validate_fixed_band_contract(config, checkpoint_path: Path) -> None:
         raise RuntimeError("Fixed-band inference/training configuration mismatch: text_joint_attention")
     # Compare the nested resolved config as well, preventing contradictory
     # sidecars from identifying the same tensors as two attention experiments.
-    for key in FIXED_BAND_KEYS:
+    for key in keys:
         if recorded_arch.get(key) != arch.get(key):
             raise RuntimeError(f"Fixed-band training config and sidecar disagree: {key}")

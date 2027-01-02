@@ -1,4 +1,4 @@
-# VoxDub 80h. Four GPUs produce 841 updates per epoch. Use the original 200-epoch LR schedule and stop at 150000.
+# VoxDub 80h. Four GPUs produce 841 updates per epoch. Use the original 200-epoch LR schedule and stop at 100000.
 # Keep ROOT_PREFIX and dataset-root interpolation for shared storage.
 hydra:
   run:
@@ -40,9 +40,9 @@ optim:
   grad_accumulation_steps: 1
   max_grad_norm: 1.0
   bnb_optimizer: false
-  run_until_update: 150000
+  run_until_update: 100000
 model:
-  name: VoxDub_mm12_audio6_avt_joint_fixed_band_window17_av_va_libritts_repa_wavlm_base_plus_only150k
+  name: VoxDub_mm12_audio6_avt_joint_hard_window5_av_va_libritts_repa_wavlm_base_plus_50k_100k
   tokenizer: char
   tokenizer_path: null
   backbone: DiT_VT_MMDiT
@@ -75,12 +75,12 @@ model:
     speaker_dim: 192
     speaker_condition_start_layer: 12
     temporal_band_enabled: true
-    temporal_band_mode: fixed
+    temporal_band_mode: hard
     temporal_band_audio_fps: 40.0
     temporal_band_video_fps: 40.0
     temporal_band_fixed_offset_seconds: 0.0
-    # 17 frames centered on the query, including both ends of +/- 1 sigma at 40 Hz.
-    temporal_band_fixed_sigma_seconds: 0.20
+    # Inclusive centered AV/VA mask on the shared 40 Hz grid.
+    temporal_band_window_frames: 5
     temporal_band_bidirectional: true
     repa_layer: 9
     repa_target_dim: 768
@@ -106,9 +106,9 @@ ckpts:
   expected_parent_contract_sha256: 88e16bfe6a0c393bd4236e70a1bebd824713cc00c06bbb709e3a530d433f236f
   logger: tensorboard
   log_samples: false
-  save_per_updates: 150000
+  save_per_updates: 50000
   keep_last_n_checkpoints: -1
-  last_per_updates: 0  # Only write the numbered final checkpoint.
-  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/voxdub_window_ablation_mm12_audio6/${model.name}
+  last_per_updates: 0  # Keep both numbered checkpoints at 50k and 100k.
+  save_dir: ${oc.env:ROOT_PREFIX,''}/zjw524/projects/data/ckpts/voxdub_hard_window_mm12_audio6/${model.name}
   initialization_mode: libritts_text_audio
 seed: 666

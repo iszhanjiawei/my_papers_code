@@ -17,7 +17,7 @@ from aligndit.model.fixed_temporal_band_contract import (
 from aligndit.script.train import finetune_semantic_vae_c2_direct_speaker as entry
 
 
-TRAINER_NAME = "SemanticVaeDirectC2SpeakerTrainer" if VOXDUB_WINDOW_FRAMES is None else "SemanticVaeFixedBandTrainer"
+TRAINER_NAME = "SemanticVaeFixedBandTrainer"
 # Visit both CTC regimes without advancing optimizer state beyond two real steps.
 CTC_SCHEDULE = (1, 30_000)
 
@@ -25,14 +25,11 @@ CTC_SCHEDULE = (1, 30_000)
 class WindowSmokeTrainer(getattr(entry, TRAINER_NAME)):
     def _check_bias(self, block, args, kwargs):
         bias = kwargs["temporal_band_bias"]
-        if VOXDUB_WINDOW_FRAMES is None:
-            assert bias is None
-        else:
-            assert bias is not None
-            radius = (VOXDUB_WINDOW_FRAMES - 1) // 2
-            # Inspect the first audio query's diagonal, sigma and soft tail.
-            row = bias[0, 0, [0, radius, 2 * radius]]
-            torch.testing.assert_close(row, row.new_tensor([0.0, -0.5, -2.0]))
+        radius = VOXDUB_WINDOW_FRAMES // 2
+        i = torch.arange(bias.size(1), device=bias.device)
+        j = torch.arange(bias.size(2), device=bias.device)
+        inside = (i[:, None] - j[None, :]).abs() <= radius
+        assert (bias[:, inside] == 0).all() and torch.isneginf(bias[:, ~inside]).all()
         self.seen.add(block)
 
     def _before_update(self, global_update):
@@ -62,7 +59,7 @@ class WindowSmokeTrainer(getattr(entry, TRAINER_NAME)):
         assert self.accelerator.num_processes == 1 and self.accelerator.mixed_precision == "bf16"
         device = self.accelerator.device
         assert device.type == "cuda" and len(train_dataset) == 51_994
-        assert self.run_until_update == self.save_per_updates == 150_000 and self.last_per_updates == 0
+        assert self.run_until_update == 100_000 and self.save_per_updates == 50_000 and self.last_per_updates == 0
         assert self.ema_model.step.item() == 50_000 and not self.optimizer.state
         model = self.accelerator.unwrap_model(self.model)
         blocks = model.transformer.transformer_blocks
@@ -114,5 +111,5 @@ if __name__ == "__main__":
     with patch.object(entry, TRAINER_NAME, WindowSmokeTrainer):
         entry.main.__wrapped__(cfg)
     # Inference reads the sidecar beside the checkpoint, independently of tensor shapes.
-    validate_fixed_band_contract(cfg, Path(cfg.ckpts.save_dir) / "model_150000.pt")
+    validate_fixed_band_contract(cfg, Path(cfg.ckpts.save_dir) / "model_100000.pt")
     print("Inference contract PASS", flush=True)

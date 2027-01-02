@@ -1,4 +1,4 @@
-"""Train the isolated VoxDub 80h REPA model with 17-frame Gaussian AV/VA bias."""
+"""Train the isolated VoxDub 80h REPA model with a 13-frame hard AV/VA window."""
 
 import json
 import math
@@ -80,9 +80,9 @@ def validate_repa_training_config(model_cfg):
 def validate_voxdub_config_ready(model_cfg):
     data = model_cfg.datasets
     ckpts = model_cfg.ckpts
-    if (model_cfg.optim.run_until_update != 150_000 or ckpts.save_per_updates != 150_000
-            or ckpts.last_per_updates != 0 or ckpts.keep_last_n_checkpoints == 0):
-        raise ValueError("This VoxDub ablation saves only model_150000.pt at the final update")
+    if (model_cfg.optim.run_until_update != 100_000 or ckpts.save_per_updates != 50_000
+            or ckpts.last_per_updates != 0 or ckpts.keep_last_n_checkpoints != -1):
+        raise ValueError("This ablation requires model_50000.pt and model_100000.pt with rolling saves disabled")
     if data.name != VOXDUB_DATASET_NAME:
         raise ValueError("This experiment only trains VoxDub80h")
     if "voxdub" not in Path(model_cfg.ckpts.save_dir).resolve().name.lower():

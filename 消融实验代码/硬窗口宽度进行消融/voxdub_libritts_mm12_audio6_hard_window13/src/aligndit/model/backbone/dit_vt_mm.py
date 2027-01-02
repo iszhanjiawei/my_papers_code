@@ -28,7 +28,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from x_transformers.x_transformers import apply_rotary_pos_emb
 
-from aligndit.model.fixed_temporal_band import FixedTemporalBand
+from aligndit.model.fixed_temporal_band import FixedTemporalBand, HardTemporalBand
 from aligndit.model.modules import DiTCrossBlock, DownsampleLayer
 from cosyvoice.transformer.encoder import ConformerEncoder
 from f5_tts.model.backbones.dit import ConvPositionEmbedding, DiT
@@ -520,11 +520,19 @@ class DiT_VT_MMDiT(DiT):
         repa_layer=None,
         repa_target_dim=None,
         repa_projector_dim=None,
+        temporal_band_window_frames=None,
     ):
         if type(temporal_band_enabled) is not bool or type(temporal_band_bidirectional) is not bool:
             raise TypeError("temporal_band_enabled and temporal_band_bidirectional must be bools")
-        if temporal_band_mode != "fixed":
-            raise ValueError("This AVT snapshot supports only temporal_band_mode='fixed'")
+        if temporal_band_mode not in ("fixed", "hard"):
+            raise ValueError("Unsupported temporal band mode")
+        if temporal_band_mode == "hard":
+            if not temporal_band_enabled or audio_video_ratio != 1:
+                raise ValueError("Hard AV/VA windows require an enabled, shared audio/video grid")
+            if temporal_band_audio_fps != temporal_band_video_fps or temporal_band_fixed_offset_seconds != 0:
+                raise ValueError("Hard AV/VA windows require aligned frame rates and zero offset")
+        elif temporal_band_window_frames is not None:
+            raise ValueError("temporal_band_window_frames requires hard attention")
         if temporal_band_enabled and (not text_joint_attention or not temporal_band_bidirectional):
             raise ValueError("Enabled fixed band requires AVT joint attention and temporal_band_bidirectional=True")
         if temporal_band_bidirectional and not temporal_band_enabled:
@@ -713,7 +721,9 @@ class DiT_VT_MMDiT(DiT):
         self.last_temporal_band_offset_seconds = None
         self.last_temporal_band_sigma_seconds = None
         self.last_temporal_band_valid_mask = None
-        if temporal_band_enabled:
+        if temporal_band_mode == "hard":
+            self.temporal_band = HardTemporalBand(temporal_band_window_frames)
+        elif temporal_band_enabled:
             self.temporal_band = FixedTemporalBand(
                 dim=dim, audio_fps=temporal_band_audio_fps, video_fps=temporal_band_video_fps,
                 offset_seconds=temporal_band_fixed_offset_seconds,
@@ -991,7 +1001,9 @@ class DiT_VT_MMDiT(DiT):
                 text_embed = text_embed.masked_fill(~text_mask.unsqueeze(-1), 0.0)
 
         temporal_band_bias = None
-        if self.temporal_band is not None:
+        if isinstance(self.temporal_band, HardTemporalBand):
+            temporal_band_bias = self.temporal_band(v, seq_len)
+        elif self.temporal_band is not None:
             # Constants depend only on shape and physical frame times, including
             # packed CFG's full/TTS/null branches. Do not gate on padding masks:
             # the inherited trainer suppresses A/V padding attention masks.

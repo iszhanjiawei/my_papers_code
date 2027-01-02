@@ -271,10 +271,12 @@ def load_libritts_ema_into_model(model, checkpoint_path, model_cfg, *, verify_ch
         raise RuntimeError("LibriTTS parent changed while its tensors were being read")
     model.load_state_dict({**loaded, **{key: target[key] for key in new_keys}}, strict=True)
     arch = config["model"]["arch"]
-    temporal_prior = (
-        f"Fixed Gaussian AV/VA bias with sigma={arch['temporal_band_fixed_sigma_seconds']} s"
-        if arch["temporal_band_enabled"] else "Global AVT attention without a temporal prior"
-    )
+    if arch.get("temporal_band_mode") == "hard":
+        temporal_prior = f"Hard AV/VA window of {arch['temporal_band_window_frames']} frames at 40 Hz"
+    elif arch["temporal_band_enabled"]:
+        temporal_prior = f"Fixed Gaussian AV/VA bias with sigma={arch['temporal_band_fixed_sigma_seconds']} s"
+    else:
+        temporal_prior = "Global AVT attention without a temporal prior"
     return {
         "initialization": "Complete LibriTTS text/audio/speaker EMA; downstream AVT configuration plus a fresh REPA projector",
         "parent_path": str(path.resolve()), "parent_sha256": PARENT_SHA256, "parent_size": PARENT_SIZE,

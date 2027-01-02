@@ -6,7 +6,7 @@ import math
 
 import torch
 
-from aligndit.model.fixed_temporal_band import FixedTemporalBand
+from aligndit.model.fixed_temporal_band import FixedTemporalBand, HardTemporalBand
 from aligndit.model.trainer_semantic_vae_direct_speaker import SemanticVaeDirectC2SpeakerTrainer
 
 
@@ -14,6 +14,9 @@ class SemanticVaeFixedBandTrainer(SemanticVaeDirectC2SpeakerTrainer):
     def _forward_diagnostics(self, loss, loss_components) -> dict[str, float]:
         diagnostics = super()._forward_diagnostics(loss, loss_components)
         backbone = self.accelerator.unwrap_model(self.model).transformer
+        if isinstance(backbone.temporal_band, HardTemporalBand):
+            diagnostics["temporal_band/window_frames"] = backbone.temporal_band.window_frames
+            return diagnostics
         valid = backbone.last_temporal_band_valid_mask
         for label, tensor in (
             ("offset_ms", backbone.last_temporal_band_offset_seconds),
@@ -36,6 +39,6 @@ class SemanticVaeFixedBandTrainer(SemanticVaeDirectC2SpeakerTrainer):
     def _clip_gradients(self) -> float | None:
         if self.accelerator.sync_gradients and self.max_grad_norm > 0:
             band = self.accelerator.unwrap_model(self.model).transformer.temporal_band
-            if not isinstance(band, FixedTemporalBand) or list(band.parameters()) or band.state_dict():
+            if not isinstance(band, (FixedTemporalBand, HardTemporalBand)) or list(band.parameters()) or band.state_dict():
                 raise RuntimeError("Fixed temporal band must remain parameter-free and have no state tensors")
         return super()._clip_gradients()

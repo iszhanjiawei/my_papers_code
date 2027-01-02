@@ -41,7 +41,12 @@ def run_boundary(cfg, start, folder):
     trainer.accelerator.unwrap_model.side_effect = lambda model: model
     trainer.accelerator.accumulate.side_effect = lambda model: nullcontext()
     trainer.accelerator.backward.side_effect = lambda loss: loss.backward()
-    trainer.accelerator.save.side_effect = torch.save
+    # The loop may continue to 50,001. Compare the reload to the model at the save boundary.
+    def capture_save(checkpoint, path):
+        trainer.value_at_save = trainer.model.value.detach().clone()
+        torch.save(checkpoint, path)
+
+    trainer.accelerator.save.side_effect = capture_save
     trainer.model = TinyModel()
     trainer.ema_model = Mock()
     trainer.ema_model.state_dict.return_value = {"step": torch.tensor(start)}
@@ -62,37 +67,37 @@ def run_boundary(cfg, start, folder):
     trainer.keep_last_n_checkpoints = cfg.ckpts.keep_last_n_checkpoints
     with patch.object(trainer, "load_checkpoint", return_value=start):
         trainer.train(TinyDataset(), num_workers=0)
-    assert trainer.ema_model.update.call_count == min(2, max(0, 150000 - start))
+    assert trainer.ema_model.update.call_count == min(2, max(0, 100000 - start))
     return trainer
 
 
 if __name__ == "__main__":
     cfg = OmegaConf.load(Path(__file__).resolve().parents[1] / "src/aligndit/config/finetune_voxdub_repa.yaml")
-    assert cfg.optim.run_until_update == cfg.ckpts.save_per_updates == 150000
-    assert cfg.ckpts.last_per_updates == 0
+    assert cfg.optim.run_until_update == 100000 and cfg.ckpts.save_per_updates == 50000
+    assert cfg.ckpts.last_per_updates == 0 and cfg.ckpts.keep_last_n_checkpoints == -1
     for start, expected_updates in (
         (0, []),
         (4999, []),
-        (49998, []),
-        (99998, []),
-        (149999, [150000]),
-        (150000, []),
+        (49999, [50000]),
+        (50000, []),
+        (99999, [100000]),
+        (100000, []),
     ):
         with TemporaryDirectory() as folder:
             trainer = run_boundary(cfg, start, folder)
             updates = [call.args[0]["update"] for call in trainer.accelerator.save.call_args_list]
             assert updates == expected_updates, (start, updates)
-            expected_files = {"model_150000.pt"} if expected_updates else set()
+            expected_files = {f"model_{step}.pt" for step in expected_updates}
             assert {p.name for p in Path(folder).iterdir()} == expected_files
             print("start", start, "writes", updates, "files", sorted(expected_files))
             if not updates:
                 continue
-            saved_value = trainer.model.value.detach().clone()
+            saved_value = trainer.value_at_save
             trainer.model.value.detach().zero_()
-            # A failed write must not truncate the only complete checkpoint.
+            # A failed write must not truncate the complete checkpoint.
             trainer.accelerator.save.side_effect = OSError("interrupted final save")
             try:
-                trainer.save_checkpoint(150000)
+                trainer.save_checkpoint(updates[-1])
             except OSError as error:
                 assert str(error) == "interrupted final save"
             else:
@@ -104,3 +109,11 @@ if __name__ == "__main__":
             assert torch.equal(trainer.model.value, saved_value)
             assert trainer.optimizer.state and trainer.scheduler.last_epoch > 0
             trainer.ema_model.load_state_dict.assert_called_once_with({"step": torch.tensor(start)})
+
+    with TemporaryDirectory() as folder:
+        run_boundary(cfg, 49999, folder)
+        trainer = run_boundary(cfg, 99999, folder)
+        names = {p.name for p in Path(folder).iterdir()}
+        assert names == {"model_50000.pt", "model_100000.pt"}
+        assert trainer.load_checkpoint() == 100000
+        print("Retained", sorted(names), "and restored update 100000")

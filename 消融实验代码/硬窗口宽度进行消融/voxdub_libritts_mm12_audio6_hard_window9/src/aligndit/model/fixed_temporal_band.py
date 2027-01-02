@@ -1,10 +1,4 @@
-"""Parameter-free, content-independent Gaussian prior on physical frame times.
-
-The center follows each audio query's timestamp plus a fixed offset; "fixed"
-does not mean that every query attends to one global video timestamp. Positive
-offsets point towards later video frames. Width is the Gaussian standard
-deviation in seconds, not a hard cutoff or a number of frames.
-"""
+"""Parameter-free temporal priors for audio/video joint attention."""
 
 from __future__ import annotations
 
@@ -83,3 +77,24 @@ class FixedTemporalBand(nn.Module):
         video_times = video_times / self.video_fps
         distance = video_times[None, None, :] - audio_times[None, :, None] - offset_seconds.float().unsqueeze(-1)
         return -0.5 * (distance / sigma_seconds.float().unsqueeze(-1)).square()
+
+
+class HardTemporalBand(nn.Module):
+    """A centered binary AV mask on a shared frame grid. VA uses its transpose."""
+
+    def __init__(self, window_frames: int):
+        super().__init__()
+        if type(window_frames) is not int or window_frames < 1 or window_frames % 2 == 0:
+            raise ValueError("A centered hard window requires a positive odd number of frames")
+        self.window_frames = window_frames
+        self.radius = window_frames // 2
+
+    def forward(self, video: torch.Tensor, audio_len: int) -> torch.Tensor:
+        batch, video_len = video.shape[:2]
+        audio_pos = torch.arange(audio_len, device=video.device)
+        video_pos = torch.arange(video_len, device=video.device)
+        outside = (audio_pos[:, None] - video_pos[None, :]).abs() > self.radius
+        # Use exact frame indices even under BF16 autocast. All CFG branches
+        # share the same mask and all in-window logits retain their learned scores.
+        bias = torch.zeros((audio_len, video_len), dtype=torch.float32, device=video.device)
+        return bias.masked_fill_(outside, -torch.inf).expand(batch, -1, -1)
