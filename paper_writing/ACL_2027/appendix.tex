@@ -12,49 +12,15 @@
 \section{Training Objective}
 \label{sec:training_objective}
 
-\subsection{Masked Flow Matching}
-\label{subsec:masked_flow_matching}
-
-For each training utterance, we sample the fraction of frames to mask
-uniformly from $[0.7,1]$ and mask a contiguous span $\mathcal M$.
-The audio context contains the clean latents outside $\mathcal M$ and zeros
-inside it. We replace visual features outside $\mathcal M$ with a null
-embedding. We average the squared error in Equation~\eqref{eq:cfm_prelim}
-over latent channels and valid frames in $\mathcal M$ to obtain
-$\mathcal L_{\mathrm{CFM}}^{\mathrm{masked}}$.
-
-\subsection{Supervised Dubbing}
-\label{subsubsec:mmdit_alignment}
-
-Both CTC heads use the full sequence of valid audio states. We average
-Equation~\eqref{eq:ctc} over utterances. For REPA, a three-layer MLP
-projects audio states into the 768-dimensional WavLM feature space.
-Its two hidden layers each have 2,048 units and use SiLU activations.
-We interpolate each utterance's features without padding.
-The set $\mathcal M$ in Equation~\eqref{eq:repa} includes all masked
-target frames in the minibatch.
-
-The supervised dubbing objective combines masked flow matching with
-both DGSS terms,
-\begin{equation}
-\mathcal L_{\mathrm{sup}} =
-\mathcal L_{\mathrm{CFM}}^{\mathrm{masked}}
-+\lambda_c\mathcal L_{\mathrm{CTC}}
-+\lambda_r\mathcal L_{\mathrm{REPA}}.
-\label{eq:mmdit_training_objective}
-\end{equation}
-For CelebV-Dub, we fix the REPA weight at $\lambda_r=0.1$ from the first
-update. We set the CTC weight $\lambda_c$ to zero for the first 10,000
-updates, increase it linearly to 0.03 by update 30,000, and hold it fixed
-thereafter.
-
+% Keep the original subsection number after removing B.1 and B.2.
+\setcounter{subsection}{2}
 \subsection{Online Post-Training}
 \label{subsec:awm_details}
 
 We initialize the online model and the frozen reference model from
-the same supervised checkpoint. At this stage, we switch from
-Equation~\eqref{eq:mmdit_training_objective} to
-Equation~\eqref{eq:awm}. The CTC and REPA losses are inactive.
+the same supervised checkpoint. At this stage, we optimize the online
+model using Equation~\eqref{eq:awm}.
+The CTC and REPA losses are inactive.
 
 \paragraph{Reward computation.}
 Each minibatch contains eight inputs and four dubs per input.
@@ -90,8 +56,9 @@ With endpoints and advantages held fixed, the minibatch loss is
 \label{eq:awm_batch}
 \end{equation}
 
-\input{methods/progressive_training}
-
+\section{Experimental Setup}
+% Keep the original subsection number after removing C.1--C.3.
+\setcounter{subsection}{3}
 \subsection{Implementation Details}
 \label{sec:implementation}
 We encode 16-kHz speech with Semantic-VAE and interpolate 25-Hz lip
@@ -111,167 +78,3 @@ CTC scores~\citep{baevski2020wav2vec} to adjust each advantage by at
 most 0.15 when all four dubs tie on WER. We sample with
 exponentially averaged weights and 32 Euler steps (sway coefficient $-1$). We set the guidance scale
 to 5 for text and reference speech jointly and to 2 for video.
-
-\section{CrossDub-Bench Construction}
-\label{sec:crossdub_construction}
-
-\paragraph{Sources and screening.}
-We select one target per source video across 196 YouTube channels.
-SpeakerVid-5M~\citep{zhang2025speakervid} contributes 848 targets
-and VoxDub~\citep{wang2026voxdub} contributes 152.
-No target or reference shares a video ID with our training or test
-splits of CelebV-Dub or VoxDub-EN-80h. We check face tracks,
-audiovisual synchrony, audio quality, and transcripts. We manually
-review the 604 pairs flagged by quality checks or transcription
-disagreements with automatic speech recognition, correcting 209 target
-and 54 distinct reference transcripts. The other 396 pairs pass
-automatic screening.
-
-\paragraph{Shot selection.}
-At 20\%, 50\%, and 80\% of each clip, we encode the full frame and
-a view joining the outer 27\% on each side. We average
-DFN5B-CLIP ViT-H/14~\citep{fang2024dfn} features over time per view.
-We weight the full-frame and side-view cosine similarities by 0.4
-and 0.6, adding 0.025 for clips from the same channel.
-An integer program favors coverage of channels and complete-linkage
-clusters (threshold 0.72) while excluding pairs scoring at least 0.86.
-The targets span 694 clusters. We infer program formats from frames,
-channels, titles, and transcripts, retaining nine manual labels
-alongside 991 automatic labels. To measure framing, we take the median
-ratio of face box height to frame height over each clip. The median
-across clips is 26\% for speeches and 39\% for vlogs
-(Figure~\ref{fig:crossdub}(b)).
-
-\paragraph{Cross-speaker pairing.}
-We pair each silent video and its script with a transcribed recording
-from a different channel. For both CAM++~\citep{wang2023campplus}
-and WavLM~\citep{chen2022wavlm}, cosine similarity must be below 0.50
-between any two targets and at most 0.15 within each target--reference
-pair. These filters cannot guarantee distinct identities across the
-benchmark. Of 729 references, 458 occur once and 271 twice.
-We withhold the original target speech at inference.
-
-\paragraph{Reference duration.}
-We select 250 targets in each of four one-second bins spanning
-5--9~s. For target duration $t$ and reference duration $r$ in seconds,
-we require $2\leq r\leq 3$, $t+r\leq 12$, and $r/(t+r)\leq 0.30$.
-Across all 1,000 pairs, the mean reference duration is 2.45~s and
-the mean reference share is 26.3\%.
-
-\begin{table}[tb]
-  \centering
-  \small
-  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrr@{}}
-    \toprule
-    Test set & Clips & Full & Matched \\
-    \midrule
-    CelebV-Dub      & 213   & 15.43 & 15.34 \\
-    VoxDub-EN-80h   & 200   & 46.34 & 46.34 \\
-    CrossDub-Bench  & 1,000 & 46.56 & 35.86 \\
-    \bottomrule
-  \end{tabular*}
-  \caption{Full-frame Vendi Scores for all targets and for matched
-    sets of 200 clips. Higher scores indicate greater visual diversity.}
-  \label{tab:crossdub_diversity}
-\end{table}
-
-\begin{figure*}[t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/Attention-Examples.pdf}
-  \caption{\textbf{Variation across CelebV-Dub clips.}
-    We rank 213 clips by the difference (JointDub minus AlignDiT) in
-    the share of text attention assigned to the reference during the first
-    200~ms of the target. Columns show the clips nearest the 10th, 50th,
-    and 90th percentiles. Colors show pooled weights on a square-root scale.}
-  \label{fig:attention_examples}
-\end{figure*}
-
-\paragraph{Visual diversity.}
-We compute the Vendi Score~\citep{friedman2023vendi} using
-DINOv2-S/14~\citep{oquab2024dinov2} features.
-We resize full frames at 10\%, 30\%, 50\%, 70\%, and 90\% of each clip
-to $224\times224$ pixels and average their class token features.
-For $n$ clips, the score is $\exp(-\sum_i\lambda_i\log\lambda_i)$,
-where $\lambda_i$ are the eigenvalues of the clip cosine similarity
-matrix divided by $n$.
-
-For sets larger than 200 clips, we average scores over 100 random
-subsets of 200 clips sampled without replacement. At this size,
-CrossDub-Bench falls between the two other sets
-(Table~\ref{tab:crossdub_diversity}). Its full set covers five times
-as many source videos as the VoxDub-EN-80h test set at a similar score.
-
-\section{Frame-to-Text Attention Analysis}
-\label{sec:attention}
-
-\paragraph{Head selection.}
-We replay the 213 pairs in Table~\ref{tab:celebvdub_objective}
-with the original EMA checkpoints (100,000 updates for AlignDiT,
-150,000 for JointDub). All 426 waveforms match byte for byte.
-We read AlignDiT's audiovisual-to-text attention and the text
-columns of JointDub's speech queries after the joint softmax.
-
-For each head, we average weights across 32 fully conditioned
-steps and find the peak text position per frame. We multiply
-the mean peak weight by the fraction of text positions visited
-and $\max(0,r)^2$, where $r$ is the Pearson correlation of frame
-and peak indices. The highest mean score across clips selects
-block~12, head~6 for AlignDiT and block~7, head~7 for JointDub,
-counting from one. This criterion uses neither boundary.
-
-\paragraph{Attention paths.}
-For Figure~\ref{fig:attention}, we exclude the two inserted
-separators and find the highest-weight character per frame at
-each step. We plot the most frequent choice, breaking ties by
-earlier text position. The close-ups show six characters and
-200~ms on each side of the boundary. We measure the switch
-relative to each model's first target frame (100~Hz for
-AlignDiT and 40~Hz for JointDub). The offset measures
-when the attention path first reaches the target text.
-
-\paragraph{Pooled attention.}
-For Figure~\ref{fig:attention_examples}, we average over 32
-steps, 12 heads and blocks 1--12. JointDub's final six blocks
-process speech alone. We remove both separators and normalize
-each frame over the two transcripts. Before normalization, these
-characters receive 82.41\% of the attention in AlignDiT and
-20.43\% in JointDub, averaging first over frames and then clips.
-
-\paragraph{Boundary measurements.}
-We sum the weights on reference characters and average over
-the first 200~ms of the target (20 frames for AlignDiT and
-8 for JointDub), weighting clips equally. The mean share is
-55.34\% for AlignDiT and 33.73\% for JointDub. In the reverse
-direction, the final 200~ms of reference frames assign 39.35\%
-and 49.17\% of text attention to the target script, respectively.
-
-\paragraph{Word spaces.}
-At target onset, spaces in the reference alone receive 50.16\%
-of text attention in AlignDiT and 3.73\% in JointDub. Removing
-spaces from both transcripts and renormalizing each frame
-narrows the gap to 35.39\% versus 33.70\%. JointDub then assigns
-a smaller share in 108 of 213 clips. The reverse shares are
-34.58\% and 47.70\%. With spaces retained, the difference at
-target onset persists for a 100~ms window (55.99\% vs.\ 35.84\%)
-and with all 18 AlignDiT blocks (59.46\% vs.\ 33.73\%).
-
-\paragraph{Reference length.}
-In Figure~\ref{fig:attention_examples}(a,b), bright horizontal
-bands in AlignDiT coincide with spaces in the reference. In (c),
-the reference is a single word, \emph{to}. Both bands fall on
-target spaces. AlignDiT assigns less attention to the reference
-in all 29 clips with one-word references (4.71\% vs.\ 20.65\%).
-For multiword references, the mean falls from 63.31\% in AlignDiT
-to 35.79\% in JointDub, with a decrease in 182 of 184 clips.
-Reference durations also differ (medians of 0.41 and 1.32~s),
-so this comparison cannot isolate the effect of spacing.
-
-\paragraph{Character peaks.}
-We also locate each target character's peak over time in the
-pooled maps. The first character peaks during the reference
-in 17 clips for AlignDiT alone, 12 for JointDub alone and 16
-for both. In 168 clips neither model shows this pattern.
-Across all non-space target characters, the mean per-clip
-fraction peaking during the reference is 0.80\% for AlignDiT
-and 0.92\% for JointDub. Attention alone cannot establish
-whether cross-modal interference causes a word error.

@@ -30,7 +30,7 @@ v_\theta(\mathbf{z}_t,t,\mathbf{c})
 \right],
 \label{eq:cfm_prelim}
 \end{multline}
-Here, $(\mathbf{z}_1,\mathbf{c})$ is sampled from the training data, and $\|\cdot\|_F$ denotes the Frobenius norm. For dubbing, $\mathbf{c}$ comprises video, text, and reference-speaker information (Section~\ref{subsec:mmdit_backbone}). Appendix~\ref{sec:training_objective} describes the masked form of this loss.
+Here, $(\mathbf{z}_1,\mathbf{c})$ is sampled from the training data, and $\|\cdot\|_F$ denotes the Frobenius norm. For dubbing, $\mathbf{c}$ comprises video, text, and reference-speaker information (Section~\ref{subsec:mmdit_backbone}). During supervised dubbing, we evaluate this loss over the masked target frames.
 
 At inference, we initialize $\hat{\mathbf{z}}_0$ with Gaussian noise and obtain the generated speech latent by numerically solving the ordinary differential equation
 \begin{equation}
