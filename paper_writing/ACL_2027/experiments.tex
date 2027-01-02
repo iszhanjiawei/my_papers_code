@@ -143,10 +143,11 @@ and six audio-only blocks each use 12 attention heads.
 During fine-tuning, we mask a contiguous span covering
 \mbox{70--100\%} of each utterance. On each dataset, we run 150,000
 supervised updates with AdamW~\citep{loshchilov2019adamw} at a peak
-learning rate of $5\times10^{-5}$. We evaluate the supervised model
-on CelebV-Dub. Starting from the VoxDub-EN-80h model, we run 1,000
-AWM updates at $10^{-6}$ with cross-speaker pairs from VoxDub-EN-80h
-and SpeakerVid-5M (Appendix~\ref{subsec:awm_details}). We sample with
+learning rate of $5\times10^{-5}$. We report this checkpoint on
+CelebV-Dub and the checkpoint after 1,000 further AWM updates at
+$10^{-6}$ on VoxDub-EN-80h. For these updates, we use wav2vec~2.0
+CTC scores~\citep{baevski2020wav2vec} to adjust each advantage by at
+most 0.15 when all four dubs tie on WER. We sample with
 exponentially averaged weights and 32 Euler steps (sway coefficient $-1$). We set the guidance scale
 to 5 for text and reference speech jointly and to 2 for video.
 
@@ -222,8 +223,8 @@ on SPKSIM, 0.08 on EMOSIM and 4.85 on AVSync.
 ProDubber has the lowest WER (2.19\%), followed by JointDub (2.34\%).
 
 \paragraph{Results on CrossDub-Bench.}
-JointDub ranks first on SPKSIM, EMOSIM and AVSync
-(Table~\ref{tab:crossdub_objective}).
+With six MM-DiT and twelve audio-only blocks, JointDub ranks first
+on SPKSIM, EMOSIM and AVSync (Table~\ref{tab:crossdub_objective}).
 It leads AlignDiT by 11.25, 1.32 and 7.33 percentage points,
 respectively. JointDub ranks second on WER (2.29\%) behind
 ProDubber (2.13\%), which has the lowest AVSync (10.94\%).
@@ -283,8 +284,8 @@ transcript in this clip. Appendix~\ref{sec:attention} reports
 paired results for all 213 clips.
 
 \paragraph{Mel-Spectrogram Visualization.}
-Figure~\ref{fig:mel} shows dubs from JointDub after 1,000 RL updates
-with 16 candidates per input. In Sample~2
+Figure~\ref{fig:mel} shows the JointDub variant trained for
+1,000 RL updates with 16 candidates per prompt. In Sample~2
 (red boxes), Whisper transcribes \emph{IMF} for GT and JointDub
 but \emph{AMP} for AlignDiT. In Sample~3, GT, JointDub and
 AlignDiT share a pause (yellow boxes). Whisper transcribes

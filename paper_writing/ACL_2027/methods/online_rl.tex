@@ -4,28 +4,28 @@
 
 A dub can reproduce every word yet continue after the actor's lips
 close. To evaluate the timing and content of a complete line together,
-we sample 16 dubs for each input from the current model using independent
+we sample four dubs for each input from the current model using independent
 Gaussian noise (Figure~\ref{fig:jointdub}(c)).
 
 \paragraph{Decoupled reward normalization.}
 For candidate $i$, we measure script fidelity by $1-\mathrm{WER}$,
-where WER is the number of word errors divided by the script word count.
-The other rewards measure lip synchrony (AVSync), similarity to the
-reference voice (SPKSIM), and consistency with the original speaker's
-emotional delivery (EMOSIM).
+where WER is the fraction of word errors in the utterance. We also reward
+lip synchrony (AVSync) and speaker similarity (SPKSIM). During
+post-training, an auxiliary reward encourages consistency with the
+original speaker's emotional delivery.
 A large spread in one reward can obscure differences
 in the others~\citep{liu2026gdpo,wen2026rldubber}.
-We divide each reward $r_{im}$ by its standard deviation $s_m$ across
-the minibatch and sum the four scaled rewards with equal weights.
-We then standardize this sum within each group of 16 dubs,
+We therefore scale each reward $r_{im}$ by its standard deviation $s_m$
+across the minibatch, then standardize the combined score within each
+group of four dubs,
 \begin{equation}
-R_i=\sum_{m=1}^4 \frac{r_{im}}{s_m},
+R_i=\sum_{m=1}^4 w_m\frac{r_{im}}{s_m},
 \qquad A_i=\frac{R_i-\bar R}{s_R}.
 \label{eq:advantages}
 \end{equation}
-Here, $\bar R$ and $s_R$ are the mean and standard deviation of $R_i$
-for the same input. When all candidates have the same WER, the other
-three rewards determine their relative advantages.
+We use $\mathbf w=(2,1,1,1)$ in the order above. The mean $\bar R$ and
+standard deviation $s_R$ are computed over the four dubs for the same
+input. Thus, each advantage compares readings of the same line.
 
 \paragraph{Advantage Weighted Matching.}
 We use the advantage to guide flow matching on each sampled

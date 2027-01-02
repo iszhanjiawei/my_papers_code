@@ -33,7 +33,7 @@ Semantic-VAE~\citep{niu2025semantic} (Appendix~\ref{sec:preliminaries}).
   \caption{\textbf{Overview of JointDub.}
     (a) Twelve MM-DiT blocks jointly update audio, video, and text. Six audio-only blocks refine speech using a speaker embedding. Dashed paths show the CTC heads at blocks 7 and 13 and the REPA projection at block 10.
     (b) The Gaussian bias applies only to bidirectional audio--video attention. Shading marks the central 13 frames of the prior.
-    (c) Online post-training uses the relative scores of 16 dubs per input to weight flow matching. A separate penalty limits velocity drift from a frozen reference model.}
+    (c) Online post-training uses the relative quality of four dubs per input to weight flow matching. A separate penalty limits velocity drift from a frozen reference model.}
   \label{fig:jointdub}
 \end{figure*}
 
