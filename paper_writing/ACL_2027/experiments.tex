@@ -105,7 +105,7 @@ features~\citep{shi2022avhubert} over frames, then clips.
 \end{table}
 
 % Updated author-supplied CrossDub-Bench scores, reported to two decimals.
-\begin{table}[!t]
+\begin{table}[t]
   \centering
   \fontsize{8}{10}\selectfont
   \setlength{\tabcolsep}{1pt}
@@ -141,7 +141,7 @@ AlignDiT \citep{choi2025aligndit}. All use the same silent video,
 script and speech from another speaker.
 See Appendix~\ref{sec:implementation} for implementation details.
 
-\begin{figure}[!t]
+\begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{figures/Attention.pdf}
   \caption{\textbf{Frame-to-text attention on the same CelebV-Dub clip.}
@@ -150,33 +150,6 @@ See Appendix~\ref{sec:implementation} for implementation details.
     The lower panels enlarge the orange boxes ($\pm200$~ms).}
   \label{fig:attention}
 \end{figure}
-
-\begin{table}[!t]
-  \centering
-  \fontsize{8}{9.5}\selectfont
-  \setlength{\tabcolsep}{4pt}
-  \renewcommand{\arraystretch}{1.15}
-  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
-    \toprule
-    Dataset & \multicolumn{2}{c}{CelebV-Dub} & \multicolumn{2}{c@{}}{VoxDub-EN-80h} \\
-    \midrule
-    Methods & MOS-N$\uparrow$ & MOS-S$\uparrow$ & MOS-N$\uparrow$ & MOS-S$\uparrow$ \\
-    \midrule
-    GT             & 4.23\textpm{}0.11 & --- & 4.33\textpm{}0.13 & --- \\
-    \midrule
-    HPMDubbing     & 2.23\textpm{}0.17 & 2.15\textpm{}0.12 & 2.55\textpm{}0.09 & 2.04\textpm{}0.13 \\
-    StyleDubber    & 2.88\textpm{}0.14 & 2.47\textpm{}0.14 & 2.02\textpm{}0.11 & 2.16\textpm{}0.14 \\
-    Speaker2Dubber & 2.52\textpm{}0.12 & 2.30\textpm{}0.14 & 2.10\textpm{}0.14 & 2.11\textpm{}0.11 \\
-    ProDubber      & 2.68\textpm{}0.17 & 2.62\textpm{}0.12 & 3.10\textpm{}0.16 & 2.83\textpm{}0.11 \\
-    AlignDiT       & 3.85\textpm{}0.13 & 3.72\textpm{}0.13 & 3.81\textpm{}0.13 & 3.78\textpm{}0.12 \\
-    \midrule
-    JointDub (ours) & \textbf{4.06\textpm{}0.15} & \textbf{4.10\textpm{}0.08}
-                    & \textbf{4.02\textpm{}0.10} & \textbf{4.08\textpm{}0.10} \\
-    \bottomrule
-  \end{tabular*}
-  \caption{Subjective evaluation on the CelebV-Dub and VoxDub-EN-80h benchmarks.}
-  \label{tab:cross_speaker_mos}
-\end{table}
 
 \begin{figure*}[!t]
   \centering
@@ -211,15 +184,8 @@ It leads AlignDiT by 11.25, 1.32 and 7.33 percentage points,
 respectively. JointDub ranks second on WER (2.29\%) behind
 ProDubber (2.13\%), which has the lowest AVSync (10.94\%).
 
-\paragraph{Subjective MOS Evaluation.}
-Twenty listeners rated naturalness (MOS-N) and speaker similarity (MOS-S)
-from 1 to 5 for 30 random clips per test set.
-Table~\ref{tab:cross_speaker_mos} reports means with 95\% confidence intervals.
-JointDub leads AlignDiT by 0.21 on MOS-N for both sets
-and by 0.30--0.38 on MOS-S.
-
 % The supervised and RL ablations use different controls.
-\begin{table}[!t]
+\begin{table}[t]
   \centering
   \fontsize{8}{10}\selectfont
   \setlength{\tabcolsep}{0.75pt}
@@ -250,6 +216,21 @@ and by 0.30--0.38 on MOS-S.
   \label{tab:crossdub_ablation}
 \end{table}
 
+\paragraph{Ablation Study.}
+On CrossDub-Bench, both parts of DGSS improve word accuracy
+(Table~\ref{tab:crossdub_ablation}). Before RL, WER rises from 2.55\%
+to 3.13\% without CTC, 3.26\% without REPA and 3.54\% without both.
+Removing the Gaussian bias reduces AVSync by 3.06 points but raises
+WER by just 0.06.
+RL improves all four metrics, especially AVSync (+3.04 points) and
+SPKSIM (+2.17). Removing the AVSync reward lowers AVSync by 5.10 points.
+Removing the speaker reward lowers SPKSIM by 5.78 points.
+EMOSIM falls more without the speaker reward than without the
+emotion reward (2.08 vs.\ 1.39 points).
+Without the WER reward, SPKSIM peaks at 55.31 but WER rises from
+2.29\% to 3.32\%. Even with all four rewards, WER reaches 3.28\%
+without decoupled normalization.
+
 \paragraph{Attention Visualization.}
 To probe cross-modal interference, we examine whether target
 frames still attend to the reference transcript.
@@ -273,18 +254,37 @@ but \emph{AMP} for AlignDiT. In Sample~3, GT, JointDub and
 AlignDiT share a pause (yellow boxes). Whisper transcribes
 \emph{what} twice in these rows and once in the other three.
 
-\paragraph{Ablation Study.}
-On CrossDub-Bench, both parts of DGSS improve word accuracy
-(Table~\ref{tab:crossdub_ablation}). Before RL, WER rises from 2.55\%
-to 3.13\% without CTC, 3.26\% without REPA and 3.54\% without both.
-Removing the Gaussian bias reduces AVSync by 3.06 points but raises
-WER by just 0.06.
-RL improves all four metrics, especially AVSync (+3.04 points) and
-SPKSIM (+2.17). Removing the AVSync reward lowers AVSync by 5.10 points.
-Removing the speaker reward lowers SPKSIM by 5.78 points.
-EMOSIM falls more without the speaker reward than without the
-emotion reward (2.08 vs.\ 1.39 points).
-Without the WER reward, SPKSIM peaks at 55.31 but WER rises from
-2.29\% to 3.32\%. Even with all four rewards, WER reaches 3.28\%
-without decoupled normalization.
+\begin{table}[t]
+  \centering
+  \fontsize{8}{9.5}\selectfont
+  \setlength{\tabcolsep}{4pt}
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
+    \toprule
+    Dataset & \multicolumn{2}{c}{CelebV-Dub} & \multicolumn{2}{c@{}}{VoxDub-EN-80h} \\
+    \midrule
+    Methods & MOS-N$\uparrow$ & MOS-S$\uparrow$ & MOS-N$\uparrow$ & MOS-S$\uparrow$ \\
+    \midrule
+    GT             & 4.23\textpm{}0.11 & --- & 4.33\textpm{}0.13 & --- \\
+    \midrule
+    HPMDubbing     & 2.23\textpm{}0.17 & 2.15\textpm{}0.12 & 2.55\textpm{}0.09 & 2.04\textpm{}0.13 \\
+    StyleDubber    & 2.88\textpm{}0.14 & 2.47\textpm{}0.14 & 2.02\textpm{}0.11 & 2.16\textpm{}0.14 \\
+    Speaker2Dubber & 2.52\textpm{}0.12 & 2.30\textpm{}0.14 & 2.10\textpm{}0.14 & 2.11\textpm{}0.11 \\
+    ProDubber      & 2.68\textpm{}0.17 & 2.62\textpm{}0.12 & 3.10\textpm{}0.16 & 2.83\textpm{}0.11 \\
+    AlignDiT       & 3.85\textpm{}0.13 & 3.72\textpm{}0.13 & 3.81\textpm{}0.13 & 3.78\textpm{}0.12 \\
+    \midrule
+    JointDub (ours) & \textbf{4.06\textpm{}0.15} & \textbf{4.10\textpm{}0.08}
+                    & \textbf{4.02\textpm{}0.10} & \textbf{4.08\textpm{}0.10} \\
+    \bottomrule
+  \end{tabular*}
+  \caption{Subjective evaluation on the CelebV-Dub and VoxDub-EN-80h benchmarks.}
+  \label{tab:cross_speaker_mos}
+\end{table}
+
+\paragraph{Subjective MOS Evaluation.}
+Twenty listeners rated naturalness (MOS-N) and speaker similarity (MOS-S)
+from 1 to 5 for 30 random clips per test set.
+Table~\ref{tab:cross_speaker_mos} reports means with 95\% confidence intervals.
+JointDub leads AlignDiT by 0.21 on MOS-N for both sets
+and by 0.30--0.38 on MOS-S.
 \par\endgroup
