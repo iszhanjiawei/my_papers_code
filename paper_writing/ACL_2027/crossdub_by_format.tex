@@ -1,0 +1,45 @@
+% !TeX root = manuscript.tex
+% Keep the figure and its full numerical comparison on the same appendix page.
+\twocolumn[{%
+\section{Dubbing Performance by Program Format on CrossDub-Bench}
+\label{app:formats}
+\begin{minipage}{\textwidth}
+  \centering
+  \captionsetup{type=figure}
+  \includegraphics[width=\linewidth]{figures/CrossDub-Formats.pdf}
+  \caption{\textbf{Results by estimated format.} Each panel compares JointDub
+    with the top two baselines on that metric across all 1,000 clips.
+    For each format ($n$ clips), we resample target channels 10,000 times
+    with replacement. Whiskers show the resulting 95\% percentile intervals.}
+  \label{fig:byformat}
+\end{minipage}
+\par\medskip
+\begin{minipage}{\textwidth}
+  \centering
+  \captionsetup{type=table}
+  \begingroup
+  \fontsize{8}{8.8}\selectfont
+  \setlength{\tabcolsep}{1.5pt}
+  \input{tables/format_scores}
+  \par\endgroup
+  \caption{\textbf{Fixed-checkpoint comparison (\%).} We evaluate JointDub after
+    500 RL updates (16 candidates, EMA, no CTC tie-breaker). We use
+    VoxDub-EN-80h checkpoints at 100k for AlignDiT and Speaker2Dubber and
+    50k for ProDubber (stage 2) and StyleDubber. Bold marks the best score per metric and column.}
+  \label{tab:byformat}
+\end{minipage}
+}]
+
+JointDub leads on SPKSIM and AVSync in all eight formats
+(Table~\ref{tab:byformat}). Its SPKSIM exceeds that of AlignDiT
+by over 11 points in both podcasts and interviews
+(Figure~\ref{fig:byformat}a,e). The AVSync gains over AlignDiT
+are similar for speeches and vlogs (4.14 and 4.17 points)
+despite differences in framing (Figure~\ref{fig:crossdub}b).
+
+In news and education, JointDub achieves lower WER than
+ProDubber (1.17\% vs.\ 1.85\% and 1.61\% vs.\ 2.11\%).
+ProDubber leads overall (2.00\% vs.\ 2.30\%).
+
+On EMOSIM, AlignDiT leads in five formats. JointDub scores
+highest in entertainment (77.41\%) and discussion (82.43\%).
