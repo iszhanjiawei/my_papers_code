@@ -123,18 +123,18 @@ def describe(name, pairs):
 
 def latex(summary):
     lines = [
-        r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}",
+        r"\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}",
         r"\toprule",
-        r"& \multicolumn{2}{c}{Coverage} & \multicolumn{2}{c}{Target} & \multicolumn{2}{c}{Reference} & \multicolumn{2}{c}{Full-image Vendi Score} \\",
-        r"\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-9}",
-        r"Test set & Clips & Videos & Words & Time (s) & Time (s) & Share (\%) & All clips & 200 clips \\",
+        r"& \multicolumn{2}{c}{Coverage} & \multicolumn{2}{c}{Target} & \multicolumn{2}{c}{Reference} & \multicolumn{1}{r}{Full-image Vendi Score} \\",
+        r"\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-8}",
+        r"Test set & Clips & Videos & Words & Time (s) & Time (s) & Share (\%) & All clips \\",
         r"\midrule",
     ]
     for r in summary:
         values = [r["dataset"], f"{r['clips']:,}", f"{r['videos']:,}"]
         values.extend(
             f"{r[k]:.2f}"
-            for k in ("mean_words", "target_s", "ref_s", "ref_pct", "vendi_all", "vendi_200")
+            for k in ("mean_words", "target_s", "ref_s", "ref_pct", "vendi_all")
         )
         lines.append(" & ".join(values) + r" \\")
     return "\n".join(lines + [r"\bottomrule", r"\end{tabular*}", ""])

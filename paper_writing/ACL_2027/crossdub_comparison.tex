@@ -14,8 +14,8 @@
   \caption{\textbf{The three cross-speaker test sets used in our experiments.}
     We count distinct target videos and report mean word counts and durations.
     Reference share is the mean of $R/(T+R)$ for target duration $T$ and
-    reference duration $R$. We measure visual diversity both on each full
-    test set and at a common sample size of 200 clips.}
+    reference duration $R$. We compute the full-image Vendi Score over all
+    target clips in each test set.}
   \label{tab:benchmark_comparison}
 \end{minipage}
 \par\medskip
@@ -57,10 +57,9 @@ targets with references of at most 2~s. This gives
 the model 0.56~s less reference speech on average
 than VoxDub-EN-80h. From just 3--7 words, the
 model must sustain the new voice over an average
-of 18.20 words. Each target retains at least
-100~ms of natural low-energy audio at either end,
-so we can check when the dub starts and stops
-relative to the speaker's lip movements.
+of 18.20 words. With one target per video,
+we can compare performance across eight program
+formats (Appendix~\ref{app:formats}).
 
 \newpage
 \subsection{Visual Diversity}
@@ -82,12 +81,9 @@ Higher scores indicate less visual redundancy.
 For GRID and LRS3-Cross, \citet[Table~S1]{cong2026ultradub}
 report scores of 4.36 and 8.80, respectively.
 
-We use the same preprocessing for all three sets
-in Table~\ref{tab:benchmark_comparison}. For sets larger than 200 clips,
-we average scores over 100 random subsets of
-200 distinct clips. At 200 clips, CrossDub-Bench
-scores above CelebV-Dub (33.80 vs.\ 15.34) and
-below VoxDub-EN-80h (46.34). CrossDub-Bench
-covers five times as many target videos as
-VoxDub-EN-80h, allowing us to compare short-reference
-dubbing across eight formats (Appendix~\ref{app:formats}).
+We apply the same preprocessing to all three
+test sets in Table~\ref{tab:benchmark_comparison}. CrossDub-Bench
+scores 43.16, compared with 15.43 for CelebV-Dub
+and 46.34 for VoxDub-EN-80h. These scores
+describe the full collections and can vary with
+the number of clips in each set.
